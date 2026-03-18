@@ -1,74 +1,155 @@
 # EPOD Calculator — Web App
 
-Flask + Docker web version of the EPOD TCore-Hour Calculator.  
+Flask + Redis + Docker web version of the EPOD TCore-Hour Calculator.  
 Runs in any browser, supports multiple simultaneous users.
 
-## Run locally (Docker)
+---
+
+## Quick Start (VM / Server)
+
+### 1. Install Docker
 
 ```bash
-# Pull and run
-docker run -p 5001:5001 bcsolomon/epod-calculator:latest
+# Ubuntu / Debian
+sudo apt update
+sudo apt install -y docker.io docker-compose-plugin
 
-# Open in browser
-open http://localhost:5001
+# Verify
+docker --version
+docker compose version
 ```
 
-## Run with docker-compose (recommended — persists profiles)
+> **Note:** Older systems may only have `docker-compose` (v1, with a hyphen).  
+> Install the modern plugin with: `sudo apt install docker-compose-plugin`
+
+### 2. Clone the repo
 
 ```bash
-docker-compose up -d
+# HTTPS (use a Personal Access Token if the repo is private)
+git clone https://YOUR_TOKEN@github.com/bcsolomon/EPOD_Reporting.git
+cd EPOD_Reporting
+
+# Or SSH (if you've added your VM's public key to GitHub)
+git clone git@github.com:bcsolomon/EPOD_Reporting.git
+cd EPOD_Reporting
 ```
 
-## Build locally
+### 3. Set a secret key
 
 ```bash
-docker build -t epod-calculator .
-docker run -p 5001:5001 epod-calculator
+echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
 ```
 
-## Deploy to any server
+### 4. Build and run
 
 ```bash
-# On the server, install Docker then:
-docker-compose up -d
-
-# Or without compose:
-docker run -d \
-  -p 5001:5001 \
-  -v epod_profiles:/app/profiles \
-  -e SECRET_KEY=your-secret-here \
-  --name epod \
-  --restart unless-stopped \
-  bcsolomon/epod-calculator:latest
+docker compose up --build -d
 ```
 
-## GitHub Actions (auto-build on push)
+Open in browser: `http://<your-server-ip>:5001`
 
-1. Push `epod-web/` to your GitHub repo
-2. Add two repository secrets:
-   - `DOCKERHUB_USERNAME` — your Docker Hub username
-   - `DOCKERHUB_TOKEN`    — Docker Hub access token (Hub → Account Settings → Security)
-3. Every push to `main` that changes files in `epod-web/` automatically builds and pushes `:latest`
+---
 
-## Multi-user notes
+## Updating
+
+After pushing changes from your laptop:
+
+```bash
+cd EPOD_Reporting
+git pull
+docker compose up --build -d
+```
+
+---
+
+## Run Locally (Laptop)
+
+```bash
+git clone https://github.com/bcsolomon/EPOD_Reporting.git
+cd EPOD_Reporting
+echo "SECRET_KEY=local-dev-secret" > .env
+docker compose up --build
+# Open http://localhost:5001
+```
+
+---
+
+## Development Workflow (Laptop → GitHub → VM)
+
+```bash
+# On your laptop — push changes
+cd /path/to/EPOD_Reporting
+git add -A
+git commit -m "describe your change"
+git push
+
+# On the VM — pull and redeploy
+git pull
+docker compose up --build -d
+```
+
+---
+
+## Configuration
+
+All config is via environment variables, set in `.env` or `docker-compose.yml`:
+
+| Variable | Default | Description |
+|---|---|---|
+| `SECRET_KEY` | `change-me-in-production` | Flask session signing key — **always set this** |
+| `REDIS_URL` | `redis://redis:6379/0` | Redis connection string |
+| `SESSION_TTL_HOURS` | `24` | How long session data persists in Redis |
+| `PROFILES_DIR` | `/app/profiles` | Where saved profiles are stored |
+| `PORT` | `5001` | Listening port |
+
+---
+
+## Multi-User Notes
 
 - Each browser session gets its own isolated workspace (CSV data + calculations)
-- Profile JSON files are shared across all users (stored in the `epod_profiles` volume)
-- For persistent sessions across server restarts, add Redis (see `docker-compose.yml` comments)
-- Default port: **5001** — change in `docker-compose.yml` if needed
+- Saved profiles (`.json` files) are shared across all users via the `epod_profiles` Docker volume
+- Session data is stored in Redis and expires after `SESSION_TTL_HOURS` (default 24h)
+- Redis data is **not persisted to disk** — sessions clear on container restart (intentional)
+- Profiles survive restarts via the `epod_profiles` named volume
 
-## File structure
+---
+
+## Supported CSV Formats
+
+The app accepts Viewpoint elastic performance exports in two variants:
+
+| Format | Header style | Interval | Example filename |
+|---|---|---|---|
+| Viewpoint GUI export | `Start Time` (title-case) | Hourly or sub-hourly | `elasticPerf_*.csv` |
+| Viewpoint API export | `startTime` (camelCase) | 10-min intervals | `January_VP_Export.csv` |
+
+Already-calculated EPOD output files are detected and rejected with a clear error message.
+
+---
+
+## File Structure
 
 ```
-epod-web/
-  app.py           — Flask routes and session management
-  epod_engine.py   — Pure calculation engine (shared with desktop app)
+EPOD_Reporting/
+  app.py              — Flask routes and Redis-backed session management
+  epod_engine.py      — Pure calculation engine (shared with desktop app)
   templates/
-    index.html     — Single-page frontend (Chart.js, vanilla JS)
+    index.html        — Single-page frontend (Chart.js, jsPDF, vanilla JS)
   Dockerfile
   docker-compose.yml
   requirements.txt
-  .github/
-    workflows/
-      docker-build.yml  — GitHub Actions CI/CD
+  .gitignore
+  .env                — Secret key (never commit this)
+```
+
+---
+
+## Stopping / Removing
+
+```bash
+# Stop containers (keeps data)
+docker compose down
+
+# Stop and remove all volumes (wipes profiles and sessions)
+docker compose down -v
 ```
