@@ -1,0 +1,1301 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>EPOD Calculator · Teradata</title>
+<script src="https://cdn.jsdelivr.net/npm/chart.js@4.4.0/dist/chart.umd.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jspdf/2.5.1/jspdf.umd.min.js"></script>
+<style>
+  :root {
+    --td-orange: #FF5F02;
+    --td-navy:   #00233C;
+    --bg:        #F4F6F8;
+    --card:      #FFFFFF;
+    --border:    #C8D4DC;
+    --text:      #1A2B3C;
+    --muted:     #4A6070;
+    --green:     #006644;
+    --mid:       #E8ECF0;
+    --elastic-bg:#FFF3EC;
+    --elastic-fg:#8B3000;
+    --shadow:    0 2px 8px rgba(0,35,60,.10);
+  }
+  * { box-sizing: border-box; margin: 0; padding: 0; }
+  body { font-family: "Helvetica Neue", Arial, sans-serif; background: var(--bg);
+         color: var(--text); font-size: 14px; }
+
+  /* ── Header ── */
+  header { background: var(--td-navy); color: #fff; padding: 0 24px;
+           display: flex; align-items: center; height: 56px; gap: 14px; }
+  header .logo { font-size: 22px; font-weight: 700; color: var(--td-orange); }
+  header .subtitle { font-size: 13px; color: #8BAFC8; }
+
+  /* ── Layout ── */
+  .layout { display: flex; gap: 16px; padding: 16px; min-height: calc(100vh - 56px); }
+  .sidebar { width: 280px; flex-shrink: 0; display: flex; flex-direction: column; gap: 12px; }
+  .main    { flex: 1; min-width: 0; display: flex; flex-direction: column; gap: 12px; }
+
+  /* ── Cards ── */
+  .card { background: var(--card); border: 1px solid var(--border);
+          border-radius: 8px; box-shadow: var(--shadow); overflow: hidden; }
+  .card-header { background: var(--td-navy); color: #fff; padding: 8px 14px;
+                 font-size: 11px; font-weight: 700; letter-spacing: .06em;
+                 text-transform: uppercase; }
+  .card-body   { padding: 12px 14px; }
+
+  /* ── Buttons ── */
+  button { cursor: pointer; border: none; border-radius: 5px; font-size: 13px;
+           font-family: inherit; padding: 8px 16px; transition: opacity .15s; }
+  button:hover { opacity: .88; }
+  .btn-primary  { background: var(--td-orange); color: #fff; font-weight: 700; }
+  .btn-navy     { background: var(--td-navy);   color: #fff; }
+  .btn-ghost    { background: var(--mid); color: var(--muted); }
+  .btn-sm       { padding: 5px 10px; font-size: 12px; }
+  .btn-full     { width: 100%; display: block; text-align: center; margin-bottom: 8px; }
+  .btn-row      { display: flex; gap: 8px; flex-wrap: wrap; }
+  .btn-danger   { background: #D32F2F; color: #fff; }
+
+  /* ── Form ── */
+  label  { font-size: 12px; color: var(--muted); display: block; margin-bottom: 3px; }
+  input, select { width: 100%; padding: 7px 10px; border: 1px solid var(--border);
+                  border-radius: 5px; font-size: 13px; font-family: inherit;
+                  background: var(--card); color: var(--text); }
+  input:focus, select:focus { outline: 2px solid var(--td-orange); }
+  .field { margin-bottom: 10px; }
+  .section-label { font-size: 11px; font-weight: 700; color: var(--td-orange);
+                   letter-spacing: .06em; text-transform: uppercase;
+                   border-bottom: 1px solid var(--td-orange); padding-bottom: 4px;
+                   margin: 14px 0 8px; }
+  .calc-field { background: #F0FAF5; border: 1px solid #B2D8C8;
+                padding: 6px 10px; border-radius: 4px; font-size: 13px;
+                font-weight: 700; color: var(--green); margin-bottom: 8px; }
+  .calc-field label { color: var(--muted); font-weight: 400; margin-bottom: 2px; }
+  .validation-msg { font-size: 12px; font-weight: 700; padding: 6px 0; }
+  .validation-ok   { color: var(--green); }
+  .validation-warn { color: var(--td-orange); }
+
+  /* ── Tabs ── */
+  .tabs { display: flex; border-bottom: 2px solid var(--border); gap: 2px; }
+  .tab  { padding: 9px 18px; cursor: pointer; font-size: 13px; color: var(--muted);
+          border-radius: 6px 6px 0 0; border: 1px solid transparent;
+          border-bottom: none; background: transparent; transition: background .15s; }
+  .tab.active { background: var(--card); color: var(--text); font-weight: 700;
+                border-color: var(--border); border-bottom-color: var(--card);
+                margin-bottom: -2px; }
+  .tab-panel { display: none; padding: 16px; }
+  .tab-panel.active { display: block; }
+
+  /* ── KPI tiles ── */
+  .kpi-row  { display: flex; gap: 10px; margin-bottom: 14px; }
+  .kpi-tile { flex: 1; background: var(--card); border: 1px solid var(--border);
+              border-radius: 8px; padding: 12px; text-align: center;
+              box-shadow: var(--shadow); }
+  .kpi-tile .kpi-label { font-size: 11px; color: var(--muted); margin-bottom: 4px; }
+  .kpi-tile .kpi-value { font-size: 24px; font-weight: 700; color: var(--td-orange); }
+  .kpi-tile .kpi-unit  { font-size: 11px; color: var(--muted); }
+
+  /* ── Table ── */
+  .table-wrap { overflow: auto; max-height: 420px; border: 1px solid var(--border);
+                border-radius: 6px; }
+  table { width: 100%; border-collapse: collapse; font-size: 12px; }
+  th    { background: var(--td-navy); color: #fff; padding: 8px 10px;
+          text-align: center; position: sticky; top: 0; z-index: 1; white-space: nowrap; }
+  td    { padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--mid); }
+  tr:hover td { background: var(--mid); }
+  tr.elastic td { background: var(--elastic-bg); color: var(--elastic-fg); }
+  .empty-msg { text-align: center; padding: 32px; color: var(--muted); font-size: 14px; }
+
+  /* ── Month navigator ── */
+  .month-nav { display: flex; align-items: center; gap: 10px; }
+  .month-nav .month-name { flex: 1; text-align: center; font-weight: 700;
+                           font-size: 15px; color: var(--text); }
+  .month-nav button { padding: 6px 14px; }
+  .month-kpi { font-size: 12px; color: var(--muted); margin-top: 6px; }
+
+  /* ── Status bar ── */
+  .status { background: var(--td-navy); color: #8BAFC8; font-size: 12px;
+            padding: 5px 16px; }
+
+  /* ── Chart containers ── */
+  .chart-wrap { position: relative; }
+  canvas { max-width: 100%; }
+
+  /* ── Profile info ── */
+  .profile-info { font-size: 12px; color: var(--muted); line-height: 1.7;
+                  background: var(--mid); border-radius: 5px; padding: 8px 10px;
+                  margin-top: 8px; }
+  .profile-info strong { color: var(--text); }
+
+  /* ── Trend controls ── */
+  .trend-ctrl { display: flex; align-items: center; flex-wrap: wrap; gap: 10px;
+                background: var(--card); border: 1px solid var(--border);
+                border-radius: 8px; padding: 10px 14px; margin-bottom: 12px; }
+  .grain-group { display: flex; gap: 6px; }
+  .grain-btn   { padding: 5px 12px; font-size: 12px; border-radius: 4px;
+                 background: var(--mid); color: var(--muted); border: none; cursor: pointer; }
+  .grain-btn.active { background: var(--td-orange); color: #fff; font-weight: 700; }
+  .date-range-disp { font-size: 13px; color: var(--td-orange); font-weight: 700; }
+
+  /* ── Modal ── */
+  .modal-bg { display: none; position: fixed; inset: 0; background: rgba(0,0,0,.45);
+              z-index: 100; align-items: center; justify-content: center; }
+  .modal-bg.open { display: flex; }
+  .modal { background: var(--card); border-radius: 10px; width: 480px; max-width: 96vw;
+           max-height: 90vh; overflow-y: auto; box-shadow: 0 8px 40px rgba(0,0,0,.25); }
+  .modal-header { background: var(--td-navy); color: #fff; padding: 14px 18px;
+                  display: flex; justify-content: space-between; align-items: center;
+                  border-radius: 10px 10px 0 0; }
+  .modal-header h3 { font-size: 15px; }
+  .modal-close  { background: none; color: #fff; font-size: 20px; padding: 0 6px; }
+  .modal-body   { padding: 18px; }
+  .modal-footer { padding: 12px 18px; border-top: 1px solid var(--border);
+                  display: flex; justify-content: flex-end; gap: 8px; }
+
+  /* ── Spinner ── */
+  .spinner { display: none; width: 20px; height: 20px; border: 3px solid var(--border);
+             border-top-color: var(--td-orange); border-radius: 50%;
+             animation: spin .7s linear infinite; margin: auto; }
+  @keyframes spin { to { transform: rotate(360deg); } }
+  .loading .spinner { display: block; }
+
+  /* ── Alerts ── */
+  .alert { padding: 10px 14px; border-radius: 6px; margin-bottom: 10px; font-size: 13px; }
+  .alert-error { background: #FDECEA; color: #B71C1C; border: 1px solid #FFCDD2; }
+  .alert-ok    { background: #E8F5E9; color: #1B5E20; border: 1px solid #C8E6C9; }
+
+  /* ── File input — label wraps a hidden input, no overlay tricks ── */
+  input[type=file] { display: none; }
+  label.file-label { display: block; cursor: pointer;
+                     font-size: inherit; color: inherit; margin-bottom: 0; }
+</style>
+</head>
+<body>
+
+<header>
+  <span class="logo">EPOD</span>
+  <span class="subtitle">Elastic Performance on Demand · TCore-Hour Calculator</span>
+</header>
+
+<div class="layout">
+
+  <!-- ── Sidebar ── -->
+  <aside class="sidebar">
+
+    <!-- Profile card -->
+    <div class="card">
+      <div class="card-header">System Profile</div>
+      <div class="card-body">
+        <div class="btn-row" style="margin-bottom:6px">
+          <label class="file-label" for="profileFileInput" style="flex:1">
+            <span class="btn btn-navy btn-full" style="margin:0;width:100%;display:block;text-align:center;padding:8px 16px;border-radius:5px;font-size:13px;font-family:inherit;font-weight:700;cursor:pointer;">📂 Load Profile</span>
+          </label>
+          <input type="file" accept=".json" id="profileFileInput" onchange="loadProfileFile(this)">
+          <button class="btn-ghost btn-sm" onclick="openProfileModal()">New / Edit</button>
+          <button class="btn-ghost btn-sm" onclick="downloadProfile()" title="Save profile to your computer">⬇ Save</button>
+          <button class="btn-ghost btn-sm" onclick="clearProfile()" title="Reset to example profile" style="color:#D32F2F">✕ Clear</button>
+        </div>
+        <div class="profile-info" id="profileInfo">No profile loaded</div>
+      </div>
+    </div>
+
+    <!-- CSV card -->
+    <div class="card">
+      <div class="card-header">Usage Data (CSV)</div>
+      <div class="card-body">
+        <label class="file-label" for="csvFileInput" style="display:block;width:100%;margin-bottom:8px">
+          <span class="btn btn-primary btn-full" style="margin:0;width:100%;display:block;text-align:center;padding:8px 16px;border-radius:5px;font-size:13px;font-family:inherit;font-weight:700;cursor:pointer;">📂 Add CSV File(s)</span>
+        </label>
+        <input type="file" accept=".csv" id="csvFileInput" multiple onchange="uploadCSV(this)">
+        <div id="csvFileList" style="font-size:12px;color:var(--muted);margin-top:6px">
+          <div id="csvInfo">No files loaded</div>
+        </div>
+      </div>
+    </div>
+
+    <!-- Month navigator -->
+    <div class="card">
+      <div class="card-header">Viewing Month</div>
+      <div class="card-body">
+        <div class="month-nav">
+          <button class="btn-ghost btn-sm" onclick="shiftMonth(-1)">◀</button>
+          <div class="month-name" id="currentMonthLabel">—</div>
+          <button class="btn-ghost btn-sm" onclick="shiftMonth(1)">▶</button>
+        </div>
+        <div class="month-kpi" id="monthKpi"></div>
+      </div>
+    </div>
+
+    <!-- Actions -->
+    <div class="card">
+      <div class="card-header">Actions</div>
+      <div class="card-body">
+        <button class="btn-primary btn-full" onclick="calculate()">▶ Calculate All Months</button>
+        <button class="btn-ghost btn-full" onclick="exportMonthCSV()">Export Month CSV</button>
+        <button class="btn-ghost btn-full" onclick="exportAllCSV()">Export All Months CSV</button>
+        <button class="btn-ghost btn-full" onclick="exportPDF()">📄 Export Month PDF</button>
+        <button class="btn-ghost btn-full" onclick="exportAllPDF()">📄 Export All Months PDF</button>
+        <hr style="border:none;border-top:1px solid var(--border);margin:8px 0">
+        <button class="btn-danger btn-full" style="background:#fff;color:#D32F2F;border:1px solid #D32F2F"
+                onclick="clearResults()">✕ Clear Results</button>
+      </div>
+    </div>
+
+  </aside>
+
+  <!-- ── Main content ── -->
+  <div class="main">
+
+    <div class="card" style="flex:1">
+      <!-- Tab bar -->
+      <div style="border-bottom:2px solid var(--border);padding:0 14px;display:flex;gap:2px">
+        <button class="tab active" onclick="showTab('data',this)">Data</button>
+        <button class="tab" onclick="showTab('charts',this)">Charts</button>
+        <button class="tab" onclick="showTab('trending',this)">Trending</button>
+        <button class="tab" onclick="showTab('summary',this)">Monthly Summary</button>
+      </div>
+
+      <!-- DATA TAB -->
+      <div id="tab-data" class="tab-panel active">
+        <div class="kpi-row" id="dataKpis">
+          <div class="kpi-tile"><div class="kpi-label">Total Elastic</div><div class="kpi-value" id="kpiElastic">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 1</div><div class="kpi-value" id="kpiT1">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 2</div><div class="kpi-value" id="kpiT2">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Total Cost</div><div class="kpi-value" id="kpiCost">—</div><div class="kpi-unit">$</div></div>
+        </div>
+        <div class="table-wrap">
+          <table id="dataTable">
+            <thead><tr>
+              <th>Date</th><th>Hr</th><th>Day</th><th>CPU Secs</th>
+              <th>TCore Consumed</th><th>Licensed Limit</th>
+              <th>Tier 1 Elastic</th><th>Tier 2 Elastic</th>
+              <th>Total Elastic</th><th>⚡</th>
+            </tr></thead>
+            <tbody id="dataTableBody"><tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+      <!-- CHARTS TAB -->
+      <div id="tab-charts" class="tab-panel">
+        <div id="chartsEmpty" class="empty-msg">Run a calculation to generate charts</div>
+        <div id="chartsContent" style="display:none">
+          <div style="display:flex;justify-content:flex-end;gap:8px;margin-bottom:10px">
+            <button class="btn-navy btn-sm" onclick="exportPDF()">📄 Month PDF</button>
+            <button class="btn-navy btn-sm" onclick="exportAllPDF()">📄 All Months PDF</button>
+          </div>
+          <div style="display:grid;grid-template-columns:1fr;gap:16px">
+            <div class="chart-wrap"><canvas id="chartByDate" height="120"></canvas></div>
+            <div style="display:grid;grid-template-columns:1fr 1fr;gap:16px">
+              <div class="chart-wrap"><canvas id="chartByHour" height="180"></canvas></div>
+              <div class="chart-wrap"><canvas id="chartByDow"  height="180"></canvas></div>
+            </div>
+            <div class="chart-wrap"><canvas id="chartUtil" height="120"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- TRENDING TAB -->
+      <div id="tab-trending" class="tab-panel">
+        <div class="trend-ctrl">
+          <div>
+            <span style="font-size:12px;color:var(--muted);margin-right:6px">View:</span>
+            <span class="grain-group">
+              <button class="grain-btn" onclick="setGrain('day',this)">1 Day</button>
+              <button class="grain-btn" onclick="setGrain('week',this)">1 Week</button>
+              <button class="grain-btn active" onclick="setGrain('month',this)">1 Month</button>
+              <button class="grain-btn" onclick="setGrain('year',this)">1 Year</button>
+              <button class="grain-btn" onclick="setGrain('2year',this)">2 Years</button>
+              <button class="grain-btn" onclick="setGrain('custom',this)">Custom</button>
+            </span>
+          </div>
+          <div style="display:flex;align-items:center;gap:8px">
+            <span style="font-size:12px;color:var(--muted)">Range:</span>
+            <span class="date-range-disp" id="trendRangeLabel">No data</span>
+            <button class="btn-ghost btn-sm" onclick="openDatePicker()">📅 Pick Dates</button>
+          </div>
+          <div style="margin-left:auto;display:flex;gap:6px">
+            <button class="btn-ghost btn-sm" onclick="shiftTrend(-1)">◀ Prev</button>
+            <button class="btn-ghost btn-sm" onclick="shiftTrend(1)">Next ▶</button>
+          </div>
+        </div>
+        <div class="kpi-row" id="trendKpis">
+          <div class="kpi-tile"><div class="kpi-label">Total Elastic</div><div class="kpi-value" id="tKpiElastic">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 1</div><div class="kpi-value" id="tKpiT1">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 2</div><div class="kpi-value" id="tKpiT2">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Elastic Hours</div><div class="kpi-value" id="tKpiEH">—</div><div class="kpi-unit">hrs</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Total Cost</div><div class="kpi-value" id="tKpiCost">—</div><div class="kpi-unit">$</div></div>
+        </div>
+        <div id="trendEmpty" class="empty-msg">Run a calculation, then select a date range</div>
+        <div id="trendContent" style="display:none">
+          <div style="display:grid;gap:16px">
+            <div class="chart-wrap"><canvas id="trendElastic" height="120"></canvas></div>
+            <div class="chart-wrap"><canvas id="trendUtil"    height="120"></canvas></div>
+          </div>
+        </div>
+      </div>
+
+      <!-- MONTHLY SUMMARY TAB -->
+      <div id="tab-summary" class="tab-panel">
+        <div class="kpi-row" id="summaryKpis">
+          <div class="kpi-tile"><div class="kpi-label">Months</div><div class="kpi-value" id="sKpiMonths">—</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Total Elastic</div><div class="kpi-value" id="sKpiElastic">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 1</div><div class="kpi-value" id="sKpiT1">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Tier 2</div><div class="kpi-value" id="sKpiT2">—</div><div class="kpi-unit">TCore-Hours</div></div>
+          <div class="kpi-tile"><div class="kpi-label">Total Cost</div><div class="kpi-value" id="sKpiCost">—</div><div class="kpi-unit">$</div></div>
+        </div>
+        <div class="table-wrap">
+          <table id="summaryTable">
+            <thead><tr>
+              <th>Month</th><th>Total Elastic TCore-Hrs</th>
+              <th>Tier 1</th><th>Tier 2</th>
+              <th>Tier 1 Cost</th><th>Tier 2 Cost</th><th>Total Cost</th>
+              <th>Elastic Hrs</th><th>Total Hrs</th>
+            </tr></thead>
+            <tbody id="summaryTableBody"><tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr></tbody>
+          </table>
+        </div>
+      </div>
+
+    </div><!-- /card -->
+  </div><!-- /main -->
+</div><!-- /layout -->
+
+<div class="status" id="statusBar">Ready</div>
+
+<!-- ── Profile Editor Modal ── -->
+<div class="modal-bg" id="profileModal">
+  <div class="modal">
+    <div class="modal-header">
+      <h3>System Profile Editor</h3>
+      <button class="modal-close" onclick="closeProfileModal()">✕</button>
+    </div>
+    <div class="modal-body">
+      <div id="profileValidation" class="validation-msg"></div>
+      <div class="section-label">User Required</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">
+        <div class="field"><label>System ID</label><input id="p_system_id"></div>
+        <div class="field"><label>Model</label><input id="p_model"></div>
+        <div class="field"><label>Nodes</label><input id="p_nodes" type="number" oninput="updateCalcFields()"></div>
+        <div class="field"><label>CPU Cores per Node</label><input id="p_cpu_cores" type="number" oninput="updateCalcFields()"></div>
+        <div class="field" style="grid-column:1/-1"><label>Total System TCore (from SPA)</label><input id="p_stcore" type="number" step="0.0001" oninput="updateCalcFields()"></div>
+        <div class="field"><label>Licensed TCore % (0–100)</label><input id="p_lic_pct" type="number" step="0.01" oninput="updateCalcFields()"></div>
+        <div class="field"><label>Elastic Tier 1 % (0–100)</label><input id="p_t1_pct" type="number" step="0.01" oninput="updateCalcFields()"></div>
+        <div class="field"><label>Elastic Tier 2 % (0=single-tier)</label><input id="p_t2_pct" type="number" step="0.01" oninput="updateCalcFields()"></div>
+        <div class="field"><label>Tier 1 Price / TCore-Hour ($)</label><input id="p_t1_price" type="number" step="0.01"></div>
+        <div class="field"><label>Tier 2 Price / TCore-Hour ($)</label><input id="p_t2_price" type="number" step="0.01"></div>
+      </div>
+      <div class="section-label">Calculated (updates as you type)</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
+        <div class="calc-field"><label>TCore per Node</label><span id="c_tpn">—</span></div>
+        <div class="calc-field"><label>CPU Sec / Clock Hour</label><span id="c_cpu_clk">—</span></div>
+        <div class="calc-field"><label>CPU Sec / TCore-Hour</label><span id="c_cpu_tch">—</span></div>
+        <div class="calc-field"><label>Licensed TCore</label><span id="c_lic_tc">—</span></div>
+        <div class="calc-field"><label>Tier 1 Elastic TCore</label><span id="c_t1_tc">—</span></div>
+        <div class="calc-field"><label>Tier 2 Elastic TCore</label><span id="c_t2_tc">—</span></div>
+        <div class="calc-field"><label>Tier 1 TCore Limit</label><span id="c_t1_lim">—</span></div>
+        <div class="calc-field"><label>Tier 2 TCore Limit</label><span id="c_t2_lim">—</span></div>
+      </div>
+    </div>
+    <div class="modal-footer">
+      <input id="p_save_name" placeholder="Profile name" style="width:160px;padding:6px 10px;border:1px solid var(--border);border-radius:5px;font-size:13px">
+      <button class="btn-ghost" onclick="closeProfileModal()">Cancel</button>
+      <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
+    </div>
+  </div>
+</div>
+
+<!-- ── Date Picker Modal ── -->
+<div class="modal-bg" id="datePickerModal">
+  <div class="modal" style="width:340px">
+    <div class="modal-header">
+      <h3>Select Date Range</h3>
+      <button class="modal-close" onclick="closeDatePicker()">✕</button>
+    </div>
+    <div class="modal-body" style="padding:14px">
+      <div style="display:flex;align-items:center;justify-content:space-between;margin-bottom:10px">
+        <button class="btn-ghost btn-sm" onclick="calPrevMonth()">◀</button>
+        <strong id="calMonthLabel" style="font-size:14px"></strong>
+        <button class="btn-ghost btn-sm" onclick="calNextMonth()">▶</button>
+      </div>
+      <div style="font-size:12px;color:var(--muted);margin-bottom:6px">
+        From: <strong id="calFromLabel" style="color:var(--td-orange)">—</strong>
+        &nbsp; To: <strong id="calToLabel" style="color:var(--green)">—</strong>
+      </div>
+      <div id="calGrid" style="display:grid;grid-template-columns:repeat(7,1fr);gap:2px;margin-bottom:10px;font-size:12px;text-align:center">
+      </div>
+      <div style="display:flex;gap:6px;flex-wrap:wrap">
+        <button class="btn-ghost btn-sm" onclick="calPresetToday()">Today</button>
+        <button class="btn-ghost btn-sm" onclick="calPresetAllTime()">All Time</button>
+        <button class="btn-primary btn-sm" onclick="applyDatePicker()" style="margin-left:auto">Apply</button>
+        <button class="btn-ghost btn-sm" onclick="closeDatePicker()">Cancel</button>
+      </div>
+    </div>
+  </div>
+</div>
+
+<script>
+// ── State ──────────────────────────────────────────────────────────────────
+const state = {
+  months:          [],
+  currentMonthIdx: -1,
+  allHourlyDates:  {min:null, max:null},
+  grain:           'month',
+  trendStart:      null,
+  trendEnd:        null,
+  charts:          {},
+};
+
+const cal = { year:0, month:0, start:null, end:null, selecting:'start', min:null, max:null };
+
+// ── Helpers ────────────────────────────────────────────────────────────────
+const $ = id => document.getElementById(id);
+const fmtNum  = (v,d=4) => v==null?'—':Number(v).toLocaleString('en-US',{minimumFractionDigits:d,maximumFractionDigits:d});
+const fmtCost = v => (!v||v===0)?'—':'$'+Number(v).toLocaleString('en-US',{minimumFractionDigits:2,maximumFractionDigits:2});
+
+function isoDate(d) {
+  if(typeof d==='string') return d.slice(0,10);
+  return `${d.getFullYear()}-${String(d.getMonth()+1).padStart(2,'0')}-${String(d.getDate()).padStart(2,'0')}`;
+}
+function addMonthsToISO(iso, n) {
+  const d=new Date(iso+'T12:00:00'); d.setMonth(d.getMonth()+n); return isoDate(d);
+}
+function clamp(iso, minD, maxD) {
+  if(minD&&iso<minD) return minD; if(maxD&&iso>maxD) return maxD; return iso;
+}
+function monthStart(iso) { return iso.slice(0,7)+'-01'; }
+function monthEnd(iso) {
+  const d=new Date(iso.slice(0,7)+'-01T12:00:00'); d.setMonth(d.getMonth()+1); d.setDate(0); return isoDate(d);
+}
+function weekStart(iso) {
+  const d=new Date(iso+'T12:00:00'); const dow=d.getDay()||7; d.setDate(d.getDate()-dow+1); return isoDate(d);
+}
+function weekEnd(iso) {
+  const d=new Date(weekStart(iso)+'T12:00:00'); d.setDate(d.getDate()+6); return isoDate(d);
+}
+function setStatus(msg){ $('statusBar').textContent=msg; }
+async function api(url,opts={}) {
+  const r=await fetch(url,{headers:{'Content-Type':'application/json'},...opts}); return r.json();
+}
+
+// ── Tabs ───────────────────────────────────────────────────────────────────
+function showTab(name,btn) {
+  document.querySelectorAll('.tab-panel').forEach(p=>p.classList.remove('active'));
+  document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
+  $('tab-'+name).classList.add('active'); btn.classList.add('active');
+  if(name==='trending'&&state.trendStart) renderTrend();
+  if(name==='charts'&&state.currentMonthIdx>=0){
+    const m=state.months[state.currentMonthIdx];
+    if(m) fetch(`/api/month/${m.year}/${m.month}`).then(r=>r.json()).then(d=>{ if(!d.error) renderMonthCharts(d.chart,m.label); });
+  }
+}
+
+// ── Profile ────────────────────────────────────────────────────────────────
+function openProfileModal() {
+  api('/api/profile/active').then(d=>{
+    const p=d.profile||{};
+    $('p_system_id').value=p.system_id||''; $('p_model').value=p.model||'';
+    $('p_nodes').value=p.nodes||4; $('p_cpu_cores').value=p.cpu_cores_per_node||32;
+    $('p_stcore').value=p.system_tcore_total||20.72; $('p_lic_pct').value=p.licensed_tcore_pct||50;
+    $('p_t1_pct').value=p.elastic_tier1_pct||50; $('p_t2_pct').value=p.elastic_tier2_pct||0;
+    $('p_t1_price').value=p.tier1_price_per_tcore_hour||0; $('p_t2_price').value=p.tier2_price_per_tcore_hour||0;
+    $('p_save_name').value=d.profile_name||p.system_id||''; updateCalcFields();
+  });
+  $('profileModal').classList.add('open');
+}
+function closeProfileModal(){ $('profileModal').classList.remove('open'); }
+
+function updateCalcFields() {
+  const nodes=parseFloat($('p_nodes').value)||0, cpus=parseFloat($('p_cpu_cores').value)||0;
+  const stcore=parseFloat($('p_stcore').value)||0, lic=parseFloat($('p_lic_pct').value)||0;
+  const t1=parseFloat($('p_t1_pct').value)||0, t2=parseFloat($('p_t2_pct').value)||0;
+  const tpn=nodes?stcore/nodes:0, cpuClk=nodes*cpus*3600, cpuTch=stcore?cpuClk/stcore:0;
+  const licTc=stcore*(lic/100), t1Tc=stcore*(t1/100), t2Tc=stcore*(t2/100);
+  $('c_tpn').textContent=tpn.toFixed(4); $('c_cpu_clk').textContent=cpuClk.toLocaleString('en-US');
+  $('c_cpu_tch').textContent=cpuTch.toFixed(4); $('c_lic_tc').textContent=licTc.toFixed(4);
+  $('c_t1_tc').textContent=t1Tc.toFixed(4); $('c_t2_tc').textContent=t2Tc.toFixed(4);
+  $('c_t1_lim').textContent=(licTc+t1Tc).toFixed(4); $('c_t2_lim').textContent=(licTc+t1Tc+t2Tc).toFixed(4);
+  const total=Math.round((lic+t1+t2)*10000)/10000, el=$('profileValidation');
+  if(Math.abs(total-100)<0.001){ el.className='validation-msg validation-ok'; el.textContent='✓  Total TCore %: 100%'; }
+  else{ el.className='validation-msg validation-warn'; el.textContent=`⚠  T1+T2 must = ${(100-lic).toFixed(4)}%  (currently ${(t1+t2).toFixed(4)}%)`; }
+}
+
+async function saveProfile() {
+  const lic=parseFloat($('p_lic_pct').value)||0, t1=parseFloat($('p_t1_pct').value)||0, t2=parseFloat($('p_t2_pct').value)||0;
+  if(Math.abs(lic+t1+t2-100)>0.001){alert('Percentages must sum to 100%');return;}
+  const profile={system_id:$('p_system_id').value,model:$('p_model').value,nodes:parseInt($('p_nodes').value),
+    cpu_cores_per_node:parseInt($('p_cpu_cores').value),system_tcore_total:parseFloat($('p_stcore').value),
+    licensed_tcore_pct:lic,elastic_tier1_pct:t1,elastic_tier2_pct:t2,
+    tier1_price_per_tcore_hour:parseFloat($('p_t1_price').value)||0,
+    tier2_price_per_tcore_hour:parseFloat($('p_t2_price').value)||0};
+  const name=$('p_save_name').value||profile.system_id||'profile';
+  const res=await api('/api/profile',{method:'POST',body:JSON.stringify({profile,name})});
+  if(res.error){alert(res.error);return;}
+  closeProfileModal(); refreshProfileInfo(); setStatus(`Profile saved: ${name}`);
+}
+
+async function clearProfile() {
+  if (!confirm('Reset profile to the example placeholder?\n\nAny unsaved profile changes will be lost. Calculated results will be cleared.')) return;
+  const res = await api('/api/profile/clear', {method:'POST', body:'{}'});
+  if (res.error) { alert(res.error); return; }
+  refreshProfileInfo();
+  // Clear results since they were calculated with the old profile
+  state.months=[]; state.currentMonthIdx=-1;
+  state.allHourlyDates={min:null,max:null}; state.trendStart=null; state.trendEnd=null;
+  $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
+  ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
+  $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
+  $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+  ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
+  ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+  $('trendRangeLabel').textContent='No data';
+  $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
+  $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
+  Object.values(state.charts).forEach(c=>c.destroy()); state.charts={};
+  setStatus('Profile cleared — example profile loaded. Load a profile or edit and save a new one.');
+}
+
+async function loadProfileFile(input) {
+  const file=input.files[0]; if(!file) return;
+  try {
+    const profile=JSON.parse(await file.text());
+    const name=file.name.replace('.epod_profile.json','').replace('.json','');
+    const res=await api('/api/profile',{method:'POST',body:JSON.stringify({profile,name})});
+    if(res.error){alert(res.error);return;}
+    // Reset input so same file can be re-selected
+    input.value='';
+    refreshProfileInfo(); setStatus(`Profile loaded: ${name}`);
+  } catch(e){ alert('Could not parse profile file: '+e.message); input.value=''; }
+}
+
+function downloadProfile() {
+  api('/api/profile/active').then(d => {
+    const p=d.profile||{};
+    const name=(d.profile_name||p.system_id||'profile').replace(/[^a-z0-9_-]/gi,'_');
+    const json=JSON.stringify(p, null, 2);
+    const a=document.createElement('a');
+    a.href='data:application/json;charset=utf-8,'+encodeURIComponent(json);
+    a.download=`${name}.epod_profile.json`;
+    a.click();
+    setStatus(`Profile saved: ${name}.epod_profile.json`);
+  });
+}
+
+async function refreshProfileInfo() {
+  const d=await api('/api/profile/active'); const p=d.profile||{}, dv=d.derived||{};
+  $('profileInfo').innerHTML=`<strong>${p.system_id||'—'}</strong> (${p.model||'—'})<br>`
+    +`Nodes: ${p.nodes||'—'} × ${p.cpu_cores_per_node||'—'} CPUs<br>`
+    +`System TCore: ${(dv.system_tcore||0).toFixed(2)} (${(dv.tcore_per_node||0).toFixed(4)}/node)<br>`
+    +`Licensed: ${(dv.licensed_tcore||0).toFixed(4)} (${p.licensed_tcore_pct||0}%)<br>`
+    +`Tier 1 Elastic: ${(dv.tier1_max||0).toFixed(4)} (${p.elastic_tier1_pct||0}%)<br>`
+    +`CPU-sec/TCore-Hr: ${(dv.cpu_secs_per_tcore_hour||0).toLocaleString('en-US',{maximumFractionDigits:2})}`;
+}
+
+// ── CSV Upload ─────────────────────────────────────────────────────────────
+function renderFileList(loadedFiles, dateRange) {
+  if (!loadedFiles || loadedFiles.length === 0) {
+    $('csvInfo').innerHTML = 'No files loaded';
+    return;
+  }
+  const totalRows = loadedFiles.reduce((s,f)=>s+f.rows, 0);
+  let html = loadedFiles.map(f => {
+    const safeName = f.filename.replace(/'/g, "\\'");
+    return `<div style="display:flex;align-items:center;gap:6px;padding:3px 0;border-bottom:1px solid var(--mid)">`
+      + `<button onclick="removeFile('${safeName}')" title="Remove file" `
+      + `style="flex-shrink:0;background:none;border:none;color:#D32F2F;font-size:14px;`
+      + `line-height:1;padding:0 2px;cursor:pointer;font-weight:700">&times;</button>`
+      + `<span style="flex:1;color:var(--text);font-weight:600;word-break:break-all">${f.filename}</span>`
+      + `<span style="flex-shrink:0;color:var(--muted)">${f.rows.toLocaleString()} rows</span>`
+      + `</div>`;
+  }).join('');
+  const rangeStr = dateRange && dateRange.first !== '\u2014'
+    ? ` · ${dateRange.first} → ${dateRange.last}` : '';
+  html += `<div style="margin-top:5px;color:var(--muted)">`
+    + `${loadedFiles.length} file${loadedFiles.length!==1?'s':''} · `
+    + `${totalRows.toLocaleString()} total rows${rangeStr}</div>`;
+  $('csvInfo').innerHTML = html;
+}
+
+async function removeFile(filename) {
+  setStatus(`Removing ${filename}…`);
+  const res = await api('/api/remove-file', {method:'POST', body:JSON.stringify({filename})});
+  if (res.error) { alert(res.error); return; }
+  state.months = res.months;
+  state.currentMonthIdx = -1;
+  state.allHourlyDates = {min:null, max:null};
+  state.trendStart = null; state.trendEnd = null;
+  renderFileList(res.loaded_files, res.date_range);
+  if (res.loaded_files.length === 0) {
+    // No files left — clear results display
+    $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
+    ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
+    $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
+    $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+    ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
+    ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+    $('trendRangeLabel').textContent='No data';
+    $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
+    $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
+    Object.values(state.charts).forEach(c=>c.destroy()); state.charts={};
+    setStatus('File removed — no files loaded');
+  } else {
+    setStatus(`Removed ${filename} — recalculating…`);
+    await calculate();
+  }
+}
+
+async function uploadCSV(input) {
+  const files = Array.from(input.files);
+  if (!files.length) return;
+  // Upload files one at a time, accumulating
+  let lastRes = null;
+  for (const file of files) {
+    const fd = new FormData(); fd.append('file', file);
+    $('csvInfo').textContent = `⏳ Loading ${file.name}…`;
+    setStatus(`Uploading ${file.name}…`);
+    try {
+      const res = await fetch('/api/upload',{method:'POST',body:fd}).then(r=>r.json());
+      if (res.error) { alert(`${file.name}: ${res.error}`); continue; }
+      lastRes = res;
+      setStatus(`Added ${file.name} — ${res.rows.toLocaleString()} rows`);
+    } catch(e) { setStatus(`Upload error (${file.name}): ${e.message}`); }
+  }
+  // Reset input so same files can be re-selected
+  input.value = '';
+  if (!lastRes) return;
+  // Refresh state from final response
+  state.months = lastRes.months;
+  state.currentMonthIdx = -1;
+  state.allHourlyDates = {min:null, max:null};
+  state.trendStart = null; state.trendEnd = null;
+  renderFileList(lastRes.loaded_files, lastRes.date_range);
+  setStatus(`✓ ${lastRes.loaded_files.length} file${lastRes.loaded_files.length!==1?'s':''} loaded · `
+    + `${lastRes.rows_total.toLocaleString()} total rows · ${lastRes.months.length} month${lastRes.months.length!==1?'s':''} — click ▶ Calculate All Months`);
+}
+
+// ── Calculate ──────────────────────────────────────────────────────────────
+async function calculate() {
+  setStatus('⏳ Calculating all months…'); $('currentMonthLabel').textContent='…';
+  // Remember which month we were viewing so we can return to it if it still exists
+  const prevMonth = state.months[state.currentMonthIdx];
+  try {
+    const res=await api('/api/calculate',{method:'POST',body:'{}'});
+    if(res.error){alert(res.error);setStatus('Calculation failed');return;}
+    state.months=res.months;
+    populateSummaryTable(res.months);
+    if(res.months.length>0){
+      // Try to stay on the same month; fall back to last month if it was removed
+      const sameIdx = prevMonth
+        ? res.months.findIndex(m => m.year===prevMonth.year && m.month===prevMonth.month)
+        : -1;
+      state.currentMonthIdx = sameIdx >= 0 ? sameIdx : res.months.length - 1;
+      await loadMonth(state.months[state.currentMonthIdx]);
+    }
+    const dr=await api('/api/data-range');
+    state.allHourlyDates={min:dr.min, max:dr.max};
+    if(dr.min&&dr.max){
+      // Default to most recent full month
+      const lastM=state.months[state.months.length-1];
+      const iso=`${lastM.year}-${String(lastM.month).padStart(2,'0')}-01`;
+      setTrendRange(monthStart(iso), monthEnd(iso), 'month');
+    }
+    setStatus(`✓ ${res.month_count} month${res.month_count!==1?'s':''} calculated · All-time: ${res.grand_floor.toLocaleString('en-US')} TCore-Hrs`);
+  } catch(e){setStatus('Calculation error: '+e.message);}
+}
+
+// ── Single source of truth for trend range ────────────────────────────────
+function setTrendRange(start, end, grain) {
+  const minD=state.allHourlyDates.min, maxD=state.allHourlyDates.max;
+  if(!minD) return;
+  start=clamp(start,minD,maxD); end=clamp(end,minD,maxD);
+  if(end<start) end=start;
+  state.trendStart=start; state.trendEnd=end;
+  if(grain) state.grain=grain;
+  highlightGrainBtn(state.grain);
+  renderTrend();
+}
+
+function highlightGrainBtn(grain) {
+  const map={'day':'1 Day','week':'1 Week','month':'1 Month','year':'1 Year','2year':'2 Years','custom':'Custom'};
+  document.querySelectorAll('.grain-btn').forEach(b=>b.classList.toggle('active',b.textContent===(map[grain]||grain)));
+}
+
+// ── Grain buttons ──────────────────────────────────────────────────────────
+function setGrain(grain, btn) {
+  if(!state.allHourlyDates.min){setStatus('Run Calculate first');return;}
+  if(grain==='custom'){state.grain='custom';highlightGrainBtn('custom');openDatePicker();return;}
+  const anchor=state.trendStart||state.allHourlyDates.max;
+  let start, end;
+  if(grain==='day')       { start=anchor; end=anchor; }
+  else if(grain==='week') { start=weekStart(anchor); end=weekEnd(anchor); }
+  else if(grain==='month'){ start=monthStart(anchor); end=monthEnd(anchor); }
+  else if(grain==='year') { const y=anchor.slice(0,4); start=`${y}-01-01`; end=`${y}-12-31`; }
+  else if(grain==='2year'){ const y=parseInt(anchor.slice(0,4)); start=`${y}-01-01`; end=`${y+1}-12-31`; }
+  setTrendRange(start, end, grain);
+}
+
+// ── Prev/Next trend ────────────────────────────────────────────────────────
+function shiftTrend(dir) {
+  if(!state.trendStart||!state.allHourlyDates.min) return;
+  const grain=state.grain; let start=state.trendStart, end=state.trendEnd;
+  if(grain==='day'){
+    const d=new Date(start+'T12:00:00'); d.setDate(d.getDate()+dir); start=end=isoDate(d);
+  } else if(grain==='week'){
+    const d=new Date(start+'T12:00:00'); d.setDate(d.getDate()+7*dir);
+    start=weekStart(isoDate(d)); end=weekEnd(start);
+  } else if(grain==='month'){
+    start=monthStart(addMonthsToISO(start,dir)); end=monthEnd(start);
+  } else if(grain==='year'){
+    const y=parseInt(start.slice(0,4))+dir; start=`${y}-01-01`; end=`${y}-12-31`;
+  } else if(grain==='2year'){
+    const y=parseInt(start.slice(0,4))+2*dir; start=`${y}-01-01`; end=`${y+1}-12-31`;
+  } else {
+    const spanDays=Math.round((new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000);
+    const s=new Date(start+'T12:00:00'); s.setDate(s.getDate()+spanDays*dir);
+    const e=new Date(end+'T12:00:00');   e.setDate(e.getDate()+spanDays*dir);
+    start=isoDate(s); end=isoDate(e);
+  }
+  setTrendRange(start, end, grain);
+}
+
+// ── Sidebar month nav ──────────────────────────────────────────────────────
+function updateMonthLabel() {
+  const m=state.months[state.currentMonthIdx]; $('currentMonthLabel').textContent=m?m.label:'—';
+}
+
+async function loadMonth(m) {
+  const res=await api(`/api/month/${m.year}/${m.month}`); if(res.error) return;
+  const s=res.summary;
+  $('kpiElastic').textContent=Math.floor(s.total_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiT1').textContent=Math.floor(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiT2').textContent=Math.floor(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiCost').textContent=fmtCost(s.total_cost);
+  $('monthKpi').textContent=`Elastic: ${fmtNum(s.total_elastic_tcore_hours)} TCore-Hrs · ${s.row_count.toLocaleString()} rows`;
+  populateDataTable(res.hourly); renderMonthCharts(res.chart, m.label); updateMonthLabel();
+}
+
+async function shiftMonth(dir) {
+  const idx=state.currentMonthIdx+dir;
+  if(idx<0||idx>=state.months.length) return;
+  state.currentMonthIdx=idx;
+  const m=state.months[idx];
+  await loadMonth(m);
+  // Sync trend to this month when in month/week/day grain
+  if(state.allHourlyDates.min){
+    const iso=`${m.year}-${String(m.month).padStart(2,'0')}-01`;
+    if(state.grain==='month')      setTrendRange(monthStart(iso), monthEnd(iso), 'month');
+    else if(state.grain==='week')  setTrendRange(weekStart(iso),  weekEnd(iso),  'week');
+    else if(state.grain==='day')   setTrendRange(iso, iso, 'day');
+    // year/2year/custom: don't override
+  }
+}
+
+// ── Tables ─────────────────────────────────────────────────────────────────
+function populateDataTable(hourly) {
+  const tbody=$('dataTableBody'); tbody.innerHTML='';
+  hourly.forEach(r=>{
+    const tr=document.createElement('tr');
+    if(r.elastic_flag) tr.classList.add('elastic');
+    tr.innerHTML=`<td>${r.date}</td><td>${r.hour}</td><td>${r.day_of_week}</td>`
+      +`<td>${Number(r.total_cpu_usage).toLocaleString('en-US',{maximumFractionDigits:2})}</td>`
+      +`<td>${fmtNum(r.tcore_consumed,6)}</td><td>${fmtNum(r.licensed_limit,4)}</td>`
+      +`<td>${fmtNum(r.tier1_elastic,6)}</td><td>${fmtNum(r.tier2_elastic,6)}</td>`
+      +`<td>${fmtNum(r.total_elastic,6)}</td><td>${r.elastic_flag?'⚡':''}</td>`;
+    tbody.appendChild(tr);
+  });
+}
+
+function populateSummaryTable(months) {
+  const tbody=$('summaryTableBody'); tbody.innerHTML='';
+  let gE=0,gT1=0,gT2=0,gC=0;
+  months.forEach(m=>{
+    gE+=m.total_elastic; gT1+=m.tier1; gT2+=m.tier2; gC+=m.total_cost;
+    const tr=document.createElement('tr');
+    if(m.total_elastic>0) tr.classList.add('elastic');
+    tr.innerHTML=`<td><strong>${m.label}</strong></td>`
+      +`<td>${fmtNum(m.total_elastic)}</td><td>${fmtNum(m.tier1)}</td><td>${fmtNum(m.tier2)}</td>`
+      +`<td>${fmtCost(m.tier1_cost)}</td><td>${fmtCost(m.tier2_cost)}</td><td>${fmtCost(m.total_cost)}</td>`
+      +`<td>${m.elastic_hours.toLocaleString()}</td><td>${m.row_count.toLocaleString()}</td>`;
+    tbody.appendChild(tr);
+  });
+  $('sKpiMonths').textContent=months.length;
+  $('sKpiElastic').textContent=Math.floor(gE).toLocaleString('en-US');
+  $('sKpiT1').textContent=Math.floor(gT1).toLocaleString('en-US');
+  $('sKpiT2').textContent=Math.floor(gT2).toLocaleString('en-US');
+  $('sKpiCost').textContent=fmtCost(gC);
+}
+
+// ── Charts ─────────────────────────────────────────────────────────────────
+const TD_ORANGE='#FF5F02',TD_NAVY='#00233C',GREEN='#006644',YELLOW='#8B6800';
+const CHART_DEFAULTS={responsive:true,plugins:{legend:{display:false}},
+  scales:{x:{grid:{color:'#DDE5EC'},ticks:{color:'#4A6070',font:{size:10}}},
+          y:{grid:{color:'#DDE5EC'},ticks:{color:'#4A6070',font:{size:10}}}}};
+function mkChart(id,type,labels,datasets,extra={}) {
+  if(state.charts[id]) state.charts[id].destroy();
+  state.charts[id]=new Chart($(id).getContext('2d'),{type,data:{labels,datasets},options:{...CHART_DEFAULTS,...extra}});
+}
+function barColor(vals){return vals.map(v=>v>0?TD_ORANGE:'#E8ECF0');}
+
+function renderMonthCharts(c,label) {
+  $('chartsEmpty').style.display='none'; $('chartsContent').style.display='block';
+  const dates=c.elastic_by_date.map(r=>r[0].slice(5)), eVals=c.elastic_by_date.map(r=>Math.ceil(r[1]));
+  mkChart('chartByDate','bar',dates,[{data:eVals,backgroundColor:barColor(eVals)}],
+    {plugins:{legend:{display:false},title:{display:true,text:`Elastic TCore-Hours · ${label}`,color:TD_NAVY,font:{size:13}}}});
+  const hVals=c.elastic_by_hour.map(r=>Math.floor(r[1]));
+  mkChart('chartByHour','bar',c.elastic_by_hour.map((_,i)=>`${i.toString().padStart(2,'0')}:00`),
+    [{data:hVals,backgroundColor:barColor(hVals)}],
+    {plugins:{legend:{display:false},title:{display:true,text:'By Hour of Day',color:TD_NAVY}}});
+  const dVals=c.elastic_by_dow.map(r=>Math.floor(r[1]));
+  mkChart('chartByDow','bar',c.elastic_by_dow.map(r=>r[0]),
+    [{data:dVals,backgroundColor:barColor(dVals)}],
+    {plugins:{legend:{display:false},title:{display:true,text:'By Day of Week',color:TD_NAVY}}});
+  const ud=c.utilization;
+  mkChart('chartUtil','line',ud.map(r=>r[0].slice(5)),
+    [{label:'Max',data:ud.map(r=>r[1]),borderColor:GREEN,backgroundColor:'rgba(0,102,68,.08)',tension:.3},
+     {label:'Avg',data:ud.map(r=>r[2]),borderColor:YELLOW,borderDash:[5,3],tension:.3}],
+    {plugins:{legend:{display:true,labels:{color:TD_NAVY}},title:{display:true,text:'TCore-Hour Utilization',color:TD_NAVY}}});
+}
+
+// ── Trend ──────────────────────────────────────────────────────────────────
+async function renderTrend() {
+  if(!state.trendStart) return;
+  $('trendRangeLabel').textContent=`${state.trendStart} → ${state.trendEnd}`;
+  const res=await api('/api/trend',{method:'POST',body:JSON.stringify(
+    {start:state.trendStart,end:state.trendEnd,grain:state.grain})});
+  if(res.error) return;
+  const s=res.summary, t=res.trend;
+  $('tKpiElastic').textContent=Math.floor(s.total_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiT1').textContent=Math.floor(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiT2').textContent=Math.floor(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiEH').textContent=s.elastic_hours.toLocaleString();
+  $('tKpiCost').textContent=fmtCost(s.total_cost);
+  $('trendEmpty').style.display='none'; $('trendContent').style.display='block';
+  const eVals=t.elastic.map(v=>Math.floor(v));
+  mkChart('trendElastic','bar',t.labels,[{data:eVals,backgroundColor:barColor(eVals)}],
+    {plugins:{legend:{display:false},title:{display:true,text:`Elastic TCore-Hours  ·  ${state.trendStart} → ${state.trendEnd}`,color:TD_NAVY}}});
+  mkChart('trendUtil','line',t.labels,
+    [{label:'Max',data:t.tcore_max,borderColor:GREEN,backgroundColor:'rgba(0,102,68,.08)',tension:.3},
+     {label:'Avg',data:t.tcore_avg,borderColor:YELLOW,borderDash:[5,3],tension:.3}],
+    {plugins:{legend:{display:true,labels:{color:TD_NAVY}},title:{display:true,text:'TCore-Hour Utilization',color:TD_NAVY}}});
+}
+
+// ── Date picker ────────────────────────────────────────────────────────────
+const DAYS=['Mo','Tu','We','Th','Fr','Sa','Su'];
+
+function openDatePicker() {
+  cal.min=state.allHourlyDates.min; cal.max=state.allHourlyDates.max;
+  if(state.trendStart){ cal.start=state.trendStart; cal.end=state.trendEnd; }
+  else if(state.months.length>0){
+    const lastM=state.months[state.months.length-1];
+    const iso=`${lastM.year}-${String(lastM.month).padStart(2,'0')}-01`;
+    cal.start=monthStart(iso); cal.end=monthEnd(iso);
+  } else { cal.start=cal.min; cal.end=cal.max; }
+  if(cal.start){ cal.year=parseInt(cal.start.slice(0,4)); cal.month=parseInt(cal.start.slice(5,7)); }
+  else { cal.year=new Date().getFullYear(); cal.month=new Date().getMonth()+1; }
+  cal.selecting='start';
+  drawCalGrid();
+  $('datePickerModal').classList.add('open');
+}
+function closeDatePicker(){ $('datePickerModal').classList.remove('open'); }
+
+function drawCalGrid() {
+  const MNAMES=['Jan','Feb','Mar','Apr','May','Jun','Jul','Aug','Sep','Oct','Nov','Dec'];
+  $('calMonthLabel').textContent=`${MNAMES[cal.month-1]} ${cal.year}`;
+  $('calFromLabel').textContent=cal.start||'—'; $('calToLabel').textContent=cal.end||'—';
+  const grid=$('calGrid'); grid.innerHTML='';
+  DAYS.forEach(d=>{const h=document.createElement('div');h.textContent=d;
+    h.style.cssText='font-weight:700;color:var(--muted);padding:3px 0;text-align:center';grid.appendChild(h);});
+  const startDow=(new Date(cal.year,cal.month-1,1).getDay()||7)-1;
+  const daysInMonth=new Date(cal.year,cal.month,0).getDate();
+  for(let i=0;i<startDow;i++) grid.appendChild(document.createElement('div'));
+  for(let d=1;d<=daysInMonth;d++){
+    const iso=`${cal.year}-${String(cal.month).padStart(2,'0')}-${String(d).padStart(2,'0')}`;
+    const disabled=(cal.min&&iso<cal.min)||(cal.max&&iso>cal.max);
+    const isStart=iso===cal.start, isEnd=iso===cal.end;
+    const inRange=cal.start&&cal.end&&iso>cal.start&&iso<cal.end;
+    const el=document.createElement('div'); el.textContent=d;
+    el.style.cssText=`padding:4px 2px;border-radius:4px;text-align:center;cursor:${disabled?'default':'pointer'};`
+      +`font-size:12px;font-weight:${isStart||isEnd?'700':'400'};`
+      +`background:${isStart||isEnd?'var(--td-orange)':inRange?'#FFE8D6':'transparent'};`
+      +`color:${disabled?'var(--border)':isStart||isEnd?'#fff':'var(--text)'}`;
+    if(!disabled) el.addEventListener('click',()=>{
+      if(cal.selecting==='start'){cal.start=iso;cal.end=null;cal.selecting='end';}
+      else{if(iso<cal.start){cal.end=cal.start;cal.start=iso;}else cal.end=iso;cal.selecting='start';}
+      drawCalGrid();
+    });
+    grid.appendChild(el);
+  }
+}
+
+function calPrevMonth(){if(cal.month===1){cal.month=12;cal.year--;}else cal.month--;drawCalGrid();}
+function calNextMonth(){if(cal.month===12){cal.month=1;cal.year++;}else cal.month++;drawCalGrid();}
+function calPresetToday(){const t=isoDate(new Date());cal.start=t;cal.end=t;cal.selecting='start';drawCalGrid();}
+function calPresetAllTime(){cal.start=cal.min;cal.end=cal.max;cal.selecting='start';drawCalGrid();}
+
+function applyDatePicker() {
+  if(!cal.start){alert('Please select a start date');return;}
+  const start=cal.start, end=cal.end||cal.start;
+  const span=(new Date(end+'T12:00:00')-new Date(start+'T12:00:00'))/86400000;
+  const grain=span===0?'day':span<=7?'week':span<=60?'month':span<=400?'year':'2year';
+  closeDatePicker();
+  setTrendRange(start, end, grain);
+}
+
+// ── PDF Export ────────────────────────────────────────────────────────────
+async function exportPDF() {
+  const m = state.months[state.currentMonthIdx];
+  if (!m) { alert('No month selected. Run Calculate first.'); return; }
+
+  // Check charts are rendered
+  if (!state.charts['chartByDate']) { alert('Switch to the Charts tab first to render charts, then export.'); return; }
+
+  setStatus('⏳ Generating PDF…');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const PW = 210, PH = 297;   // A4 mm
+  const M  = 14;              // margin
+  const CW = PW - M * 2;     // content width
+  const TD_ORANGE = '#FF5F02', TD_NAVY = '#00233C';
+
+  // ── Helper: colored rect ──
+  const fillRect = (x,y,w,h,hex) => { doc.setFillColor(hex); doc.rect(x,y,w,h,'F'); };
+
+  // ── Page 1 header ──
+  fillRect(0, 0, PW, 20, TD_NAVY);
+  doc.setTextColor('#FFFFFF');
+  doc.setFont('helvetica','bold'); doc.setFontSize(16);
+  doc.text('EPOD Calculator', M, 13);
+  doc.setFontSize(9); doc.setFont('helvetica','normal');
+  doc.text('Elastic Performance on Demand · TCore-Hour Report', M, 18);
+  doc.setFontSize(10); doc.setTextColor(TD_ORANGE);
+  doc.text(m.label, PW - M, 13, { align: 'right' });
+
+  // ── Profile + summary info ──
+  const pr = await api('/api/profile/active');
+  const p  = pr.profile || {}, dv = pr.derived || {};
+  const res = await api(`/api/month/${m.year}/${m.month}`);
+  const s  = res.summary || {};
+
+  let y = 26;
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(TD_NAVY);
+  doc.text('SYSTEM PROFILE', M, y); y += 4;
+  doc.setDrawColor(TD_ORANGE); doc.setLineWidth(0.4); doc.line(M, y, M+CW, y); y += 5;
+
+  doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
+  const profLines = [
+    [`System ID: ${p.system_id||'—'}`,   `Model: ${p.model||'—'}`],
+    [`Nodes: ${p.nodes||'—'} × ${p.cpu_cores_per_node||'—'} CPUs`,
+     `System TCore: ${(dv.system_tcore||0).toFixed(2)}`],
+    [`Licensed TCore: ${(dv.licensed_tcore||0).toFixed(4)} (${p.licensed_tcore_pct||0}%)`,
+     `Tier 1 Max: ${(dv.tier1_max||0).toFixed(4)} (${p.elastic_tier1_pct||0}%)`],
+  ];
+  profLines.forEach(([left, right]) => {
+    doc.text(left,  M,      y);
+    doc.text(right, M+CW/2, y);
+    y += 5;
+  });
+
+  y += 3;
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(TD_NAVY);
+  doc.text('MONTHLY SUMMARY — ' + m.label.toUpperCase(), M, y); y += 4;
+  doc.setDrawColor(TD_ORANGE); doc.line(M, y, M+CW, y); y += 5;
+
+  // KPI table
+  const kpis = [
+    ['Total Elastic TCore-Hours', fmtNum(s.total_elastic_tcore_hours)],
+    ['  Tier 1 Elastic',          fmtNum(s.total_tier1_elastic_tcore_hours)],
+    ['  Tier 2 Elastic',          fmtNum(s.total_tier2_elastic_tcore_hours)],
+    ['Elastic Hours (intervals)', (s.elastic_hours||0).toLocaleString()],
+    ['Total Intervals',           (s.row_count||0).toLocaleString()],
+    ['Tier 1 Cost',               fmtCost(s.tier1_cost)],
+    ['Tier 2 Cost',               fmtCost(s.tier2_cost)],
+    ['Total Cost',                fmtCost(s.total_cost)],
+  ];
+  doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
+  kpis.forEach(([label, val], i) => {
+    if (i % 2 === 0) { doc.setFillColor('#F4F6F8'); doc.rect(M, y-3.5, CW, 5.5, 'F'); }
+    doc.text(label, M+2, y);
+    doc.setFont('helvetica','bold');
+    doc.text(val, M+CW-2, y, { align: 'right' });
+    doc.setFont('helvetica','normal');
+    y += 5.5;
+  });
+
+  // ── Charts: grab canvas images ──
+  const chartIds = ['chartByDate','chartByHour','chartByDow','chartUtil'];
+  const chartTitles = [
+    'Elastic TCore-Hours by Date',
+    'Elastic TCore-Hours by Hour of Day',
+    'Elastic TCore-Hours by Day of Week',
+    'TCore-Hour Utilization (Max & Avg)',
+  ];
+
+  y += 5;
+  // First chart full width
+  for (let ci = 0; ci < chartIds.length; ci++) {
+    const canvas = $(chartIds[ci]);
+    if (!canvas) continue;
+    const imgData = canvas.toDataURL('image/png');
+
+    // Check if we need a new page
+    const isWide  = (ci === 0 || ci === 3);
+    const imgW    = isWide ? CW : CW / 2 - 3;
+    const imgH    = Math.round(imgW * canvas.height / canvas.width);
+
+    // Side-by-side: ci==1 left, ci==2 right
+    let x = M;
+    if (ci === 2) x = M + CW / 2 + 3;
+
+    // New page if needed (except ci==2 which shares row with ci==1)
+    if (ci !== 2 && y + imgH + 10 > PH - 10) {
+      doc.addPage();
+      fillRect(0, 0, PW, 8, TD_NAVY);
+      doc.setFont('helvetica','bold'); doc.setFontSize(8);
+      doc.setTextColor('#FFFFFF');
+      doc.text(`EPOD Report · ${m.label} (continued)`, M, 5.5);
+      y = 14;
+    }
+
+    // Section label
+    if (ci !== 2) {
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(TD_NAVY);
+      if (ci === 1) {
+        // Print both labels side by side
+        doc.text(chartTitles[1], M, y);
+        doc.text(chartTitles[2], M + CW/2 + 3, y);
+      } else {
+        doc.text(chartTitles[ci], M, y);
+      }
+      y += 4;
+    }
+
+    doc.addImage(imgData, 'PNG', x, y, imgW, imgH);
+
+    // Advance y only after wide charts or after the second side-by-side
+    if (isWide || ci === 2) y += imgH + 8;
+  }
+
+  // ── Footer on each page ──
+  const totalPages = doc.getNumberOfPages();
+  for (let pg = 1; pg <= totalPages; pg++) {
+    doc.setPage(pg);
+    fillRect(0, PH-8, PW, 8, TD_NAVY);
+    doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor('#8BAFC8');
+    doc.text('Generated by EPOD Calculator · Teradata', M, PH-3);
+    doc.text(`Page ${pg} of ${totalPages}`, PW-M, PH-3, { align: 'right' });
+  }
+
+  const fname = `EPOD_${(p.system_id||'report').replace(/[^a-z0-9_-]/gi,'_')}_${m.label.replace(' ','_')}.pdf`;
+  doc.save(fname);
+  setStatus(`✓ PDF exported: ${fname}`);
+}
+
+// ── Export ─────────────────────────────────────────────────────────────────
+function exportMonthCSV() {
+  const m=state.months[state.currentMonthIdx]; if(!m){alert('No month selected');return;}
+  fetch(`/api/month/${m.year}/${m.month}`).then(r=>r.json()).then(d=>{
+    const rows=d.hourly,s=d.summary;
+    let csv='date,hour,day_of_week,total_cpu_usage,tcore_consumed,licensed_limit,tier1_elastic,tier2_elastic,total_elastic,elastic_flag\n';
+    rows.forEach(r=>{csv+=`${r.date},${r.hour},${r.day_of_week},${r.total_cpu_usage},${r.tcore_consumed},${r.licensed_limit},${r.tier1_elastic},${r.tier2_elastic},${r.total_elastic},${r.elastic_flag}\n`;});
+    csv+=`\n,SUMMARY\n,total_elastic_tcore_hours,${s.total_elastic_tcore_hours}\n,total_cost,${s.total_cost}\n`;
+    const a=document.createElement('a');
+    a.href='data:text/csv;charset=utf-8,'+encodeURIComponent(csv);
+    a.download=`epod_${m.label.replace(' ','_')}.csv`; a.click();
+  });
+}
+
+async function exportAllCSV() {
+  if (!state.months.length) { alert('No data — run Calculate first.'); return; }
+  setStatus('⏳ Building full CSV…');
+  let csv = 'month,date,hour,day_of_week,total_cpu_usage,tcore_consumed,licensed_limit,tier1_elastic,tier2_elastic,total_elastic,elastic_flag\n';
+  for (const m of state.months) {
+    const d = await api(`/api/month/${m.year}/${m.month}`);
+    d.hourly.forEach(r => {
+      csv += `${m.label},${r.date},${r.hour},${r.day_of_week},${r.total_cpu_usage},`
+           + `${r.tcore_consumed},${r.licensed_limit},${r.tier1_elastic},${r.tier2_elastic},`
+           + `${r.total_elastic},${r.elastic_flag}\n`;
+    });
+  }
+  const pr = await api('/api/profile/active');
+  const p  = pr.profile || {};
+  const a  = document.createElement('a');
+  a.href = 'data:text/csv;charset=utf-8,' + encodeURIComponent(csv);
+  a.download = `epod_${(p.system_id||'all').replace(/[^a-z0-9_-]/gi,'_')}_all_months.csv`;
+  a.click();
+  setStatus('✓ All months CSV exported');
+}
+
+async function exportAllPDF() {
+  if (!state.months.length) { alert('No data — run Calculate first.'); return; }
+  if (!state.charts['chartByDate']) {
+    alert('Open the Charts tab and view at least one month first, then export.');
+    return;
+  }
+  setStatus('⏳ Generating full PDF…');
+  const { jsPDF } = window.jspdf;
+  const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
+  const PW=210, PH=297, M=14, CW=210-14*2;
+  const TD_ORANGE='#FF5F02', TD_NAVY='#00233C';
+  const fillRect=(x,y,w,h,hex)=>{doc.setFillColor(hex);doc.rect(x,y,w,h,'F');};
+
+  const pr  = await api('/api/profile/active');
+  const p   = pr.profile||{}, dv=pr.derived||{};
+
+  // ── Cover page: all-months summary table ──
+  fillRect(0,0,PW,20,TD_NAVY);
+  doc.setTextColor('#FFFFFF'); doc.setFont('helvetica','bold'); doc.setFontSize(16);
+  doc.text('EPOD Report', M, 13);
+  doc.setFontSize(9); doc.setFont('helvetica','normal');
+  doc.text('Elastic Performance on Demand · All Months Summary', M, 18);
+  doc.setFontSize(9); doc.setTextColor(TD_ORANGE);
+  doc.text(`${p.system_id||''}  ${p.model||''}`, PW-M, 13, {align:'right'});
+
+  let y=26;
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(TD_NAVY);
+  doc.text('SYSTEM PROFILE', M, y); y+=4;
+  doc.setDrawColor(TD_ORANGE); doc.setLineWidth(0.4); doc.line(M,y,M+CW,y); y+=5;
+  doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
+  const profLines=[
+    [`System ID: ${p.system_id||'—'}`, `Model: ${p.model||'—'}`],
+    [`Nodes: ${p.nodes||'—'} × ${p.cpu_cores_per_node||'—'} CPUs`, `System TCore: ${(dv.system_tcore||0).toFixed(2)}`],
+    [`Licensed TCore: ${(dv.licensed_tcore||0).toFixed(4)} (${p.licensed_tcore_pct||0}%)`, `Tier 1 Max: ${(dv.tier1_max||0).toFixed(4)} (${p.elastic_tier1_pct||0}%)`],
+  ];
+  profLines.forEach(([l,r])=>{doc.text(l,M,y);doc.text(r,M+CW/2,y);y+=5;});
+
+  y+=4;
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(TD_NAVY);
+  doc.text('MONTHLY SUMMARY', M, y); y+=4;
+  doc.setDrawColor(TD_ORANGE); doc.line(M,y,M+CW,y); y+=5;
+
+  // Summary table header
+  const cols=['Month','Total Elastic','Tier 1','Tier 2','Elastic Hrs','Total Cost'];
+  const colW=[30,32,32,32,32,24];
+  fillRect(M,y-3.5,CW,6,TD_NAVY);
+  doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
+  let cx=M+1;
+  cols.forEach((c,i)=>{doc.text(c,cx,y);cx+=colW[i];});
+  y+=5;
+
+  let grandElastic=0, grandCost=0;
+  for (let mi=0; mi<state.months.length; mi++) {
+    const m=state.months[mi];
+    const d=await api(`/api/month/${m.year}/${m.month}`);
+    const s=d.summary||{};
+    grandElastic+=s.total_elastic_tcore_hours||0;
+    grandCost+=s.total_cost||0;
+    if(mi%2===0){doc.setFillColor('#F4F6F8');doc.rect(M,y-3.5,CW,5.5,'F');}
+    doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor('#1A2B3C');
+    const vals=[
+      m.label,
+      fmtNum(s.total_elastic_tcore_hours),
+      fmtNum(s.total_tier1_elastic_tcore_hours),
+      fmtNum(s.total_tier2_elastic_tcore_hours),
+      (s.elastic_hours||0).toLocaleString(),
+      fmtCost(s.total_cost),
+    ];
+    cx=M+1; vals.forEach((v,i)=>{doc.text(String(v),cx,y);cx+=colW[i];}); y+=5.5;
+  }
+  // Grand total row
+  fillRect(M,y-3.5,CW,6,TD_NAVY);
+  doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
+  doc.text('TOTAL', M+1, y);
+  doc.text(fmtNum(grandElastic), M+colW[0]+1, y);
+  doc.text(fmtCost(grandCost), M+colW[0]+colW[1]+colW[2]+colW[3]+colW[4]+1, y);
+  y+=8;
+
+  // ── Per-month pages ──
+  for (const m of state.months) {
+    // Render charts for this month by loading it (reuses existing chart instances)
+    await loadMonth(m);
+    await new Promise(r=>setTimeout(r,120)); // let Chart.js finish drawing
+
+    doc.addPage();
+    // Header
+    fillRect(0,0,PW,20,TD_NAVY);
+    doc.setTextColor('#FFFFFF'); doc.setFont('helvetica','bold'); doc.setFontSize(14);
+    doc.text('EPOD Report', M, 13);
+    doc.setFontSize(9); doc.setFont('helvetica','normal');
+    doc.text('Elastic Performance on Demand · TCore-Hour Report', M, 18);
+    doc.setFontSize(10); doc.setTextColor(TD_ORANGE);
+    doc.text(m.label, PW-M, 13, {align:'right'});
+
+    const d  = await api(`/api/month/${m.year}/${m.month}`);
+    const s  = d.summary||{};
+    let y2   = 26;
+
+    doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(TD_NAVY);
+    doc.text('MONTHLY SUMMARY — '+m.label.toUpperCase(), M, y2); y2+=4;
+    doc.setDrawColor(TD_ORANGE); doc.line(M,y2,M+CW,y2); y2+=5;
+
+    const kpis=[
+      ['Total Elastic TCore-Hours', fmtNum(s.total_elastic_tcore_hours)],
+      ['  Tier 1 Elastic',          fmtNum(s.total_tier1_elastic_tcore_hours)],
+      ['  Tier 2 Elastic',          fmtNum(s.total_tier2_elastic_tcore_hours)],
+      ['Elastic Intervals',         (s.elastic_hours||0).toLocaleString()],
+      ['Total Intervals',           (s.row_count||0).toLocaleString()],
+      ['Total Cost',                fmtCost(s.total_cost)],
+    ];
+    doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
+    kpis.forEach(([label,val],i)=>{
+      if(i%2===0){doc.setFillColor('#F4F6F8');doc.rect(M,y2-3.5,CW,5.5,'F');}
+      doc.text(label,M+2,y2);
+      doc.setFont('helvetica','bold'); doc.text(val,M+CW-2,y2,{align:'right'}); doc.setFont('helvetica','normal');
+      y2+=5.5;
+    });
+
+    y2+=4;
+    const chartIds=['chartByDate','chartByHour','chartByDow','chartUtil'];
+    const chartTitles=['Elastic TCore-Hours by Date','By Hour of Day','By Day of Week','TCore-Hour Utilization (Max & Avg)'];
+    for(let ci=0;ci<chartIds.length;ci++){
+      const canvas=$(chartIds[ci]); if(!canvas) continue;
+      const imgData=canvas.toDataURL('image/png');
+      const isWide=(ci===0||ci===3);
+      const imgW=isWide?CW:CW/2-3;
+      const imgH=Math.round(imgW*canvas.height/canvas.width);
+      let x=M; if(ci===2) x=M+CW/2+3;
+      if(ci!==2 && y2+imgH+10>PH-10){doc.addPage();fillRect(0,0,PW,8,TD_NAVY);doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor('#FFFFFF');doc.text(`EPOD · ${m.label} (cont.)`,M,5.5);y2=14;}
+      if(ci!==2){doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(TD_NAVY);if(ci===1){doc.text(chartTitles[1],M,y2);doc.text(chartTitles[2],M+CW/2+3,y2);}else{doc.text(chartTitles[ci],M,y2);}y2+=4;}
+      doc.addImage(imgData,'PNG',x,y2,imgW,imgH);
+      if(isWide||ci===2) y2+=imgH+8;
+    }
+  }
+
+  // Footers
+  const totalPages=doc.getNumberOfPages();
+  for(let pg=1;pg<=totalPages;pg++){
+    doc.setPage(pg); fillRect(0,PH-8,PW,8,TD_NAVY);
+    doc.setFont('helvetica','normal');doc.setFontSize(7);doc.setTextColor('#8BAFC8');
+    doc.text('Generated by EPOD Calculator · Teradata',M,PH-3);
+    doc.text(`Page ${pg} of ${totalPages}`,PW-M,PH-3,{align:'right'});
+  }
+
+  const fname=`EPOD_${(p.system_id||'report').replace(/[^a-z0-9_-]/gi,'_')}_all_months.pdf`;
+  doc.save(fname);
+  setStatus(`✓ PDF exported: ${fname}`);
+}
+
+// ── Clear ──────────────────────────────────────────────────────────────────
+async function clearResults() {
+  if(!confirm('Clear all loaded data and results?\n\nThe system profile will remain loaded.')) return;
+  await api('/api/clear',{method:'POST',body:'{}'});
+  state.months=[]; state.currentMonthIdx=-1;
+  state.allHourlyDates={min:null,max:null}; state.trendStart=null; state.trendEnd=null;
+  $('csvFileInput').value=''; $('csvInfo').innerHTML='No files loaded';
+  $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
+  ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
+  $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
+  $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+  ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
+  ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+  $('trendRangeLabel').textContent='No data';
+  $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
+  $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
+  Object.values(state.charts).forEach(c=>c.destroy()); state.charts={};
+  highlightGrainBtn('month'); setStatus('Cleared — load a new CSV and recalculate');
+}
+
+// ── Init ───────────────────────────────────────────────────────────────────
+refreshProfileInfo();
+</script>
+</body>
+</html>

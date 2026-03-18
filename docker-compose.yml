@@ -1,0 +1,29 @@
+version: "3.9"
+
+services:
+
+  redis:
+    image: redis:7-alpine
+    restart: unless-stopped
+    # No persistence — sessions are ephemeral, cleared on restart
+    command: redis-server --save "" --appendonly no
+
+  epod:
+    build: .
+    # Or use pre-built image:
+    # image: bcsolomon/epod-calculator:latest
+    ports:
+      - "5001:5001"
+    environment:
+      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      - REDIS_URL=redis://redis:6379/0
+      - PROFILES_DIR=/app/profiles
+      - SESSION_TTL_HOURS=24
+    volumes:
+      - epod_profiles:/app/profiles
+    depends_on:
+      - redis
+    restart: unless-stopped
+
+volumes:
+  epod_profiles:
