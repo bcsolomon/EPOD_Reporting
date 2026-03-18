@@ -322,7 +322,7 @@ def calculate():
         "ok":            True,
         "months":        months_summary,
         "grand_elastic": round(grand, 4),
-        "grand_floor":   math.floor(grand),
+        "grand_floor":   round(grand),
         "month_count":   len(months_summary),
     })
 

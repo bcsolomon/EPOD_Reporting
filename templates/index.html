@@ -766,9 +766,9 @@ function updateMonthLabel() {
 async function loadMonth(m) {
   const res=await api(`/api/month/${m.year}/${m.month}`); if(res.error) return;
   const s=res.summary;
-  $('kpiElastic').textContent=Math.floor(s.total_elastic_tcore_hours).toLocaleString('en-US');
-  $('kpiT1').textContent=Math.floor(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
-  $('kpiT2').textContent=Math.floor(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiElastic').textContent=Math.round(s.total_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiT1').textContent=Math.round(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
+  $('kpiT2').textContent=Math.round(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
   $('kpiCost').textContent=fmtCost(s.total_cost);
   $('monthKpi').textContent=`Elastic: ${fmtNum(s.total_elastic_tcore_hours)} TCore-Hrs · ${s.row_count.toLocaleString()} rows`;
   populateDataTable(res.hourly); renderMonthCharts(res.chart, m.label); updateMonthLabel();
@@ -819,9 +819,9 @@ function populateSummaryTable(months) {
     tbody.appendChild(tr);
   });
   $('sKpiMonths').textContent=months.length;
-  $('sKpiElastic').textContent=Math.floor(gE).toLocaleString('en-US');
-  $('sKpiT1').textContent=Math.floor(gT1).toLocaleString('en-US');
-  $('sKpiT2').textContent=Math.floor(gT2).toLocaleString('en-US');
+  $('sKpiElastic').textContent=Math.round(gE).toLocaleString('en-US');
+  $('sKpiT1').textContent=Math.round(gT1).toLocaleString('en-US');
+  $('sKpiT2').textContent=Math.round(gT2).toLocaleString('en-US');
   $('sKpiCost').textContent=fmtCost(gC);
 }
 
@@ -841,11 +841,11 @@ function renderMonthCharts(c,label) {
   const dates=c.elastic_by_date.map(r=>r[0].slice(5)), eVals=c.elastic_by_date.map(r=>Math.ceil(r[1]));
   mkChart('chartByDate','bar',dates,[{data:eVals,backgroundColor:barColor(eVals)}],
     {plugins:{legend:{display:false},title:{display:true,text:`Elastic TCore-Hours · ${label}`,color:TD_NAVY,font:{size:13}}}});
-  const hVals=c.elastic_by_hour.map(r=>Math.floor(r[1]));
+  const hVals=c.elastic_by_hour.map(r=>Math.round(r[1]));
   mkChart('chartByHour','bar',c.elastic_by_hour.map((_,i)=>`${i.toString().padStart(2,'0')}:00`),
     [{data:hVals,backgroundColor:barColor(hVals)}],
     {plugins:{legend:{display:false},title:{display:true,text:'By Hour of Day',color:TD_NAVY}}});
-  const dVals=c.elastic_by_dow.map(r=>Math.floor(r[1]));
+  const dVals=c.elastic_by_dow.map(r=>Math.round(r[1]));
   mkChart('chartByDow','bar',c.elastic_by_dow.map(r=>r[0]),
     [{data:dVals,backgroundColor:barColor(dVals)}],
     {plugins:{legend:{display:false},title:{display:true,text:'By Day of Week',color:TD_NAVY}}});
@@ -864,13 +864,13 @@ async function renderTrend() {
     {start:state.trendStart,end:state.trendEnd,grain:state.grain})});
   if(res.error) return;
   const s=res.summary, t=res.trend;
-  $('tKpiElastic').textContent=Math.floor(s.total_elastic_tcore_hours).toLocaleString('en-US');
-  $('tKpiT1').textContent=Math.floor(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
-  $('tKpiT2').textContent=Math.floor(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiElastic').textContent=Math.round(s.total_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiT1').textContent=Math.round(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
+  $('tKpiT2').textContent=Math.round(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
   $('tKpiEH').textContent=s.elastic_hours.toLocaleString();
   $('tKpiCost').textContent=fmtCost(s.total_cost);
   $('trendEmpty').style.display='none'; $('trendContent').style.display='block';
-  const eVals=t.elastic.map(v=>Math.floor(v));
+  const eVals=t.elastic.map(v=>Math.round(v));
   mkChart('trendElastic','bar',t.labels,[{data:eVals,backgroundColor:barColor(eVals)}],
     {plugins:{legend:{display:false},title:{display:true,text:`Elastic TCore-Hours  ·  ${state.trendStart} → ${state.trendEnd}`,color:TD_NAVY}}});
   mkChart('trendUtil','line',t.labels,

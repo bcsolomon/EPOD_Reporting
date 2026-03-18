@@ -253,18 +253,39 @@ def get_available_months(csv_rows):
 
 
 def run_calculation_for_month(csv_rows, profile, year, month):
-    pv     = derive_profile_values(profile)
-    hourly = []
+    pv = derive_profile_values(profile)
+
+    # Aggregate sub-hourly intervals into hourly buckets before calculating.
+    # The licensed/elastic threshold is defined per clock hour, so the
+    # comparison must happen on the full hour's CPU seconds, not each interval.
+    hourly_buckets = {}   # (date_iso, hour) -> {cpu_usage, day_of_week}
     for row in csv_rows:
         dt = _parse_dt(row["start_time"])
         if not dt or dt.year != year or dt.month != month:
             continue
-        calc = calculate_row(row["total_cpu_usage"], pv, total_seconds=row.get("total_seconds", 0))
+        key = (dt.date().isoformat(), dt.hour)
+        if key not in hourly_buckets:
+            hourly_buckets[key] = {
+                "date":        dt.date().isoformat(),
+                "hour":        dt.hour,
+                "day_of_week": dt.strftime("%a"),
+                "cpu_usage":   0.0,
+            }
+        hourly_buckets[key]["cpu_usage"] += row["total_cpu_usage"]
+
+    # Now calculate once per aggregated hour.
+    # Pass total_seconds=None to use the TCore-based branch — the sub-hourly
+    # branch in calculate_row uses cpu_cores_per_node (single node capacity)
+    # which is wrong for multi-node systems with aggregated CPU seconds.
+    hourly = []
+    for key in sorted(hourly_buckets):
+        b    = hourly_buckets[key]
+        calc = calculate_row(b["cpu_usage"], pv, total_seconds=None)
         hourly.append({
-            "date":            dt.date().isoformat(),
-            "hour":            dt.hour,
-            "day_of_week":     dt.strftime("%a"),
-            "total_cpu_usage": row["total_cpu_usage"],
+            "date":            b["date"],
+            "hour":            b["hour"],
+            "day_of_week":     b["day_of_week"],
+            "total_cpu_usage": b["cpu_usage"],
             "tcore_consumed":  calc["tcore_consumed"],
             "licensed_limit":  pv["licensed_tcore"],
             "tier1_limit":     pv["tier1_limit_tcore"],
@@ -285,7 +306,7 @@ def run_calculation_for_month(csv_rows, profile, year, month):
             "total_tier1_elastic_tcore_hours": t1,
             "total_tier2_elastic_tcore_hours": t2,
             "total_elastic_tcore_hours":       te,
-            "total_elastic_floor":             math.floor(te),
+            "total_elastic_floor":             round(te),
             "tier1_cost":  t1 * profile.get("tier1_price_per_tcore_hour", 0),
             "tier2_cost":  t2 * profile.get("tier2_price_per_tcore_hour", 0),
             "total_cost":  te * (profile.get("tier1_price_per_tcore_hour", 0) +
@@ -324,7 +345,7 @@ def summarise_hourly(hourly, profile):
         "total_tier1_elastic_tcore_hours": t1,
         "total_tier2_elastic_tcore_hours": t2,
         "total_elastic_tcore_hours":       te,
-        "total_elastic_floor":             math.floor(te),
+        "total_elastic_floor":             round(te),
         "tier1_cost": t1 * profile.get("tier1_price_per_tcore_hour", 0),
         "tier2_cost": t2 * profile.get("tier2_price_per_tcore_hour", 0),
         "total_cost": te * (profile.get("tier1_price_per_tcore_hour", 0) +
