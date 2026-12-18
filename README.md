@@ -109,3 +109,11 @@ The defaults work without any setup. Changes are made in `docker-compose.yml`, f
 - Each browser session has its own uploaded CSVs and results. Other users cannot see them.
 - Uploaded data is held in memory only. It is removed after `SESSION_TTL_HOURS` without use, and when the containers restart.
 - Saved profiles are shared by everyone using the deployment and are kept across restarts and updates.
+
+---
+
+## License and disclaimer
+
+Released under the MIT License; see [LICENSE](LICENSE).
+
+This tool is provided as is, without warranty or support. The usage, entitlement and cost figures it produces are estimates for analysis and planning. They are not billing statements and do not replace the terms of a customer's contract.
