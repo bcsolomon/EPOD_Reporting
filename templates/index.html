@@ -934,7 +934,11 @@ const CHART_DEFAULTS={responsive:true,plugins:{legend:{display:false}},
           y:{grid:{color:'#DDE5EC'},ticks:{color:'#4A6070',font:{size:10}}}}};
 function mkChart(id,type,labels,datasets,extra={}) {
   if(state.charts[id]) state.charts[id].destroy();
-  state.charts[id]=new Chart($(id).getContext('2d'),{type,data:{labels,datasets},options:{...CHART_DEFAULTS,...extra}});
+  // During PDF export the month charts are drawn at the shape that fits the page
+  // and without animation, so they are complete when captured.
+  const pdf=state.pdfMode?{animation:false}:{};
+  if(state.pdfAspect&&state.pdfAspect[id]) Object.assign(pdf,{aspectRatio:state.pdfAspect[id],maintainAspectRatio:true});
+  state.charts[id]=new Chart($(id).getContext('2d'),{type,data:{labels,datasets},options:{...CHART_DEFAULTS,...extra,...pdf}});
 }
 function barColor(vals){return vals.map(v=>v>0?TD_ORANGE:'#E8ECF0');}
 
@@ -989,6 +993,42 @@ function resetContractTab() {
   $('contractEmpty').style.display='block'; $('contractContent').style.display='none';
 }
 
+function contractOutlook(t) {
+  const has=t.contracted>0;
+  const pct=v=>v.toLocaleString('en-US',{maximumFractionDigits:1})+'%';
+  if(t.exhausted_on)      return {value:t.exhausted_on,      unit:'entitlement exhausted on',  warn:true};
+  if(t.projected_exhaust) return {value:t.projected_exhaust, unit:'projected exhaustion date', warn:true};
+  if(has&&t.projected_pct!=null) return {value:pct(t.projected_pct), unit:'projected used at term end', warn:false};
+  return {value:'—', unit:'at current burn rate', warn:false};
+}
+
+// Consumed vs remaining line chart for one tier (used by the tab and the PDF)
+function contractChartConfig(c,t) {
+  const labels=['Start',...c.months.map(m=>m.label)];
+  const has=t.contracted>0;
+  // Points sit at month ends; index 0 is the term start (nothing consumed yet).
+  const cum=[c.last_data?0:null,...t.rows.map(r=>r.cumulative)];
+  const isAct=[true,...t.rows.map(r=>r.status==='actual'||r.status==='nodata')];
+  let lastAct=0; isAct.forEach((a,i)=>{ if(a&&cum[i]!=null) lastAct=i; });
+  const act=cum.map((v,i)=>i<=lastAct?v:null);
+  const hasProj=cum.slice(lastAct+1).some(x=>x!=null);
+  const proj=cum.map((v,i)=>hasProj&&i>=lastAct?v:null);
+  const rem=a=>a.map(v=>v==null?null:Math.max(0,t.contracted-v));
+  const datasets=[
+    {label:'Consumed',data:act,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,tension:.2,pointRadius:3},
+    {label:'Consumed (projected)',data:proj,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,borderDash:[6,4],tension:.2,pointRadius:2},
+  ];
+  if(has) datasets.push(
+    {label:'Remaining',data:rem(act),borderColor:TD_NAVY,backgroundColor:TD_NAVY,tension:.2,pointRadius:3},
+    {label:'Remaining (projected)',data:rem(proj),borderColor:TD_NAVY,backgroundColor:TD_NAVY,borderDash:[6,4],tension:.2,pointRadius:2},
+    {label:'Contracted',data:labels.map(()=>t.contracted),borderColor:'#8A9BA8',borderDash:[2,3],borderWidth:1.5,pointRadius:0});
+  const options={plugins:{legend:{display:true,labels:{color:TD_NAVY,boxWidth:18,font:{size:11}}},
+      title:{display:true,text:`Tier ${t.tier} · Consumed vs Remaining TCore-Hours · ${c.start} → ${c.end}`,color:TD_NAVY},
+      tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${Math.round(x.parsed.y).toLocaleString('en-US')}`}}},
+    scales:{...CHART_DEFAULTS.scales,y:{...CHART_DEFAULTS.scales.y,beginAtZero:true}}};
+  return {labels,datasets,options};
+}
+
 function shiftContractTerm(dir) {
   const c=state.contractData; if(!c||!c.configured) return;
   const idx=c.term_index+dir; if(idx<0||idx>=c.term_count) return;
@@ -1022,11 +1062,7 @@ async function loadContract() {
   ['contractT1','contractT2'].forEach(id=>{ if(state.charts[id]){ state.charts[id].destroy(); delete state.charts[id]; } });
   $('contractTiers').innerHTML=tiers.map(t=>{
     const has=t.contracted>0, over=has&&t.remaining<0;
-    let outlook='—', outlookUnit='at current burn rate';
-    if(t.exhausted_on){ outlook=t.exhausted_on; outlookUnit='entitlement exhausted on'; }
-    else if(t.projected_exhaust){ outlook=t.projected_exhaust; outlookUnit='projected exhaustion date'; }
-    else if(has&&t.projected_pct!=null){ outlook=pct(t.projected_pct); outlookUnit='projected used at term end'; }
-    const warn=!!(t.exhausted_on||t.projected_exhaust);
+    const {value:outlook, unit:outlookUnit, warn}=contractOutlook(t);
     return `<div class="tier-title">Tier ${t.tier} Elastic</div>`
       +`<div class="kpi-row">`
       +`<div class="kpi-tile"><div class="kpi-label">Contracted</div><div class="kpi-value sm">${has?whole(t.contracted):'—'}</div><div class="kpi-unit">TCore-Hours</div></div>`
@@ -1038,29 +1074,9 @@ async function loadContract() {
       +`<div class="chart-wrap" style="margin-bottom:14px"><canvas id="contractT${t.tier}" height="95"></canvas></div>`;
   }).join('');
 
-  const labels=['Start',...c.months.map(m=>m.label)];
   tiers.forEach(t=>{
-    const has=t.contracted>0;
-    // Points sit at month ends; index 0 is the term start (nothing consumed yet).
-    const cum=[c.last_data?0:null,...t.rows.map(r=>r.cumulative)];
-    const isAct=[true,...t.rows.map(r=>r.status==='actual'||r.status==='nodata')];
-    let lastAct=0; isAct.forEach((a,i)=>{ if(a&&cum[i]!=null) lastAct=i; });
-    const act=cum.map((v,i)=>i<=lastAct?v:null);
-    const proj=cum.map((v,i)=>i>=lastAct&&i<cum.length&&cum.slice(lastAct+1).some(x=>x!=null)?v:null);
-    const rem=a=>a.map(v=>v==null?null:Math.max(0,t.contracted-v));
-    const ds=[
-      {label:'Consumed',data:act,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,tension:.2,pointRadius:3},
-      {label:'Consumed (projected)',data:proj,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,borderDash:[6,4],tension:.2,pointRadius:2},
-    ];
-    if(has) ds.push(
-      {label:'Remaining',data:rem(act),borderColor:TD_NAVY,backgroundColor:TD_NAVY,tension:.2,pointRadius:3},
-      {label:'Remaining (projected)',data:rem(proj),borderColor:TD_NAVY,backgroundColor:TD_NAVY,borderDash:[6,4],tension:.2,pointRadius:2},
-      {label:'Contracted',data:labels.map(()=>t.contracted),borderColor:'#8A9BA8',borderDash:[2,3],borderWidth:1.5,pointRadius:0});
-    mkChart(`contractT${t.tier}`,'line',labels,ds,
-      {plugins:{legend:{display:true,labels:{color:TD_NAVY,boxWidth:18,font:{size:11}}},
-        title:{display:true,text:`Tier ${t.tier} · Consumed vs Remaining TCore-Hours · ${c.start} → ${c.end}`,color:TD_NAVY},
-        tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${Math.round(x.parsed.y).toLocaleString('en-US')}`}}},
-       scales:{...CHART_DEFAULTS.scales,y:{...CHART_DEFAULTS.scales.y,beginAtZero:true}}});
+    const cfg=contractChartConfig(c,t);
+    mkChart(`contractT${t.tier}`,'line',cfg.labels,cfg.datasets,cfg.options);
   });
 
   // Month-by-month table
@@ -1158,8 +1174,8 @@ async function withChartsReady(fn) {
   if(!cur){ alert('No data — run Calculate first.'); return; }
   pdfBusy=true;
   const panel=$('tab-charts'), wasActive=panel.classList.contains('active');
-  const prevAnim=Chart.defaults.animation, prevStyle=panel.getAttribute('style')||'';
-  Chart.defaults.animation=false;
+  const prevStyle=panel.getAttribute('style')||'';
+  state.pdfMode=true;   // mkChart draws without animation while this is set
   if(!wasActive) panel.style.cssText='display:block;position:absolute;left:-20000px;top:0;width:1100px';
   const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,60))));
   try {
@@ -1168,7 +1184,7 @@ async function withChartsReady(fn) {
   } catch(e) {
     setStatus('PDF export failed: '+e.message); alert('PDF export failed: '+e.message);
   } finally {
-    Chart.defaults.animation=prevAnim;
+    state.pdfMode=false; state.pdfAspect=null;
     if(!wasActive) panel.setAttribute('style',prevStyle);
     await loadMonth(cur);   // restore the month being viewed (All Months export steps through every month)
     pdfBusy=false;
@@ -1177,7 +1193,106 @@ async function withChartsReady(fn) {
 function exportPDF()    { return withChartsReady(_exportPDF); }
 function exportAllPDF() { return withChartsReady(_exportAllPDF); }
 
-async function _exportPDF() {
+// ── PDF building blocks ────────────────────────────────────────────────────
+function canvasToJpeg(canvas) {   // JPEG on white: far smaller than PNG, still crisp
+  const oc=document.createElement('canvas'); oc.width=canvas.width; oc.height=canvas.height;
+  const ctx=oc.getContext('2d'); ctx.fillStyle='#FFFFFF'; ctx.fillRect(0,0,oc.width,oc.height);
+  ctx.drawImage(canvas,0,0); return oc.toDataURL('image/jpeg',0.92);
+}
+
+// Shape the four month charts so that together they use `budget` mm of height.
+function setPdfAspects(budget, CW) {
+  const wideH=budget*0.36, halfH=budget*0.28;
+  state.pdfAspect={chartByDate:CW/wideH, chartUtil:CW/wideH,
+                   chartByHour:(CW/2-3)/halfH, chartByDow:(CW/2-3)/halfH};
+}
+
+// Draw the four month charts from y down, always on the current page.
+// If they are taller than the space left they are scaled down together.
+function pdfMonthCharts(doc, y, o) {
+  const {M,CW,PH}=o, NAVY='#00233C', GAP=6, LBL=4;
+  const ids=['chartByDate','chartByHour','chartByDow','chartUtil'];
+  const titles=['Elastic TCore-Hours by Date','Elastic TCore-Hours by Hour of Day',
+                'Elastic TCore-Hours by Day of Week','TCore-Hour Utilization (Max & Avg)'];
+  const cv=ids.map(id=>$(id));
+  const hOf=(c,w)=>w*c.height/c.width, halfW=CW/2-3;
+  const hs=[hOf(cv[0],CW), Math.max(hOf(cv[1],halfW),hOf(cv[2],halfW)), hOf(cv[3],CW)];
+  const avail=(PH-11)-y-3*LBL-2*GAP;
+  const f=Math.min(1, avail/(hs[0]+hs[1]+hs[2]));
+  const label=(txt,x)=>{ doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(NAVY); doc.text(txt,x,y); };
+  const img=(c,x,w)=>{ const sw=w*f; doc.addImage(canvasToJpeg(c),'JPEG',x+(w-sw)/2,y,sw,hOf(c,w)*f); };
+  label(titles[0],M); y+=LBL; img(cv[0],M,CW); y+=hs[0]*f+GAP;
+  label(titles[1],M); label(titles[2],M+CW/2+3); y+=LBL;
+  img(cv[1],M,halfW); img(cv[2],M+CW/2+3,halfW); y+=hs[1]*f+GAP;
+  label(titles[3],M); y+=LBL; img(cv[3],M,CW); y+=hs[2]*f;
+  return y;
+}
+
+// Contract term chart drawn on a throw-away off-screen canvas at exactly the
+// shape the PDF needs (the Contract Term tab may be hidden or a different size).
+async function contractChartImage(c, t, wMm, hMm, settle) {
+  const W=1100, H=Math.round(W*hMm/wMm);
+  const holder=document.createElement('div');
+  holder.style.cssText=`position:absolute;left:-20000px;top:0;width:${W}px;height:${H}px`;
+  const canvas=document.createElement('canvas'); holder.appendChild(canvas); document.body.appendChild(holder);
+  const cfg=contractChartConfig(c,t);
+  const chart=new Chart(canvas.getContext('2d'),{type:'line',data:{labels:cfg.labels,datasets:cfg.datasets},
+    options:{...CHART_DEFAULTS,...cfg.options,responsive:true,maintainAspectRatio:false,animation:false,devicePixelRatio:2}});
+  try { await settle(); return canvasToJpeg(canvas); }
+  finally { chart.destroy(); holder.remove(); }
+}
+
+// Contract term block: heading, per-tier contracted / consumed / remaining /
+// projection, and (o.chart) the consumed-vs-remaining chart. Returns the new y.
+// Draws nothing when the profile has no contract term.
+async function pdfContractSection(doc, c, y, o) {
+  if(!c||!c.configured) return y;
+  const {M,CW,PH}=o, NAVY='#00233C', ORANGE='#FF5F02', RED='#D32F2F', BOTTOM=PH-11;
+  const tiers=c.tiers.filter(t=>t.tier===1||t.contracted>0||t.consumed>0);
+  const HEAD=14, TIER=4.5+11, MINCHART=38, MAXCHART=68;
+  if(o.chart && y+HEAD+tiers.length*(TIER+MINCHART+4)>BOTTOM){   // not enough room left: continue on a new page
+    doc.addPage(); doc.setFillColor(NAVY); doc.rect(0,0,210,8,'F');
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
+    doc.text('EPOD Report · Contract Term', M, 5.5); y=16;
+  }
+  doc.setFont('helvetica','bold'); doc.setFontSize(9); doc.setTextColor(NAVY);
+  doc.text(`CONTRACT TERM — ${c.start} to ${c.end}`+(c.term_count>1?`  (TERM ${c.term_index+1} OF ${c.term_count})`:''), M, y); y+=4;
+  doc.setDrawColor(ORANGE); doc.setLineWidth(0.4); doc.line(M,y,M+CW,y); y+=5;
+  doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor('#4A6070');
+  doc.text(c.last_data
+    ? `Usage data through ${c.last_data} · day ${c.days_elapsed.toLocaleString()} of ${c.term_days.toLocaleString()} (${Math.round(c.days_elapsed/c.term_days*100)}% of term) · projection = average daily usage to date carried to term end`
+    : 'No usage data loaded for this term', M, y); y+=5;
+
+  const whole=v=>v==null?'—':Math.round(v).toLocaleString('en-US');
+  const chartH=o.chart?Math.min(MAXCHART,(BOTTOM-y)/tiers.length-TIER-4):0;
+  for(const t of tiers){
+    const has=t.contracted>0, over=has&&t.remaining<0, out=contractOutlook(t);
+    doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(NAVY);
+    doc.text(`TIER ${t.tier} ELASTIC`, M, y+1); y+=4.5;
+    const cells=[
+      ['Contracted TCore-Hrs', has?whole(t.contracted):'—', false],
+      ['Consumed'+(has&&t.pct_used!=null?` (${t.pct_used.toLocaleString('en-US',{maximumFractionDigits:1})}%)`:''), whole(t.consumed), false],
+      [over?'Over entitlement':'Remaining', has?whole(Math.abs(t.remaining)):'—', over],
+      ['Projected term total', whole(t.projected_end), false],
+      [out.unit.charAt(0).toUpperCase()+out.unit.slice(1), out.value, out.warn],
+    ];
+    const cw=CW/cells.length;
+    doc.setFillColor('#F4F6F8'); doc.rect(M,y-3,CW,10.5,'F');
+    cells.forEach(([lbl,val,warn],i)=>{
+      const x=M+i*cw+2;
+      doc.setFont('helvetica','normal'); doc.setFontSize(7); doc.setTextColor('#4A6070'); doc.text(lbl,x,y);
+      doc.setFont('helvetica','bold'); doc.setFontSize(10); doc.setTextColor(warn?RED:'#1A2B3C'); doc.text(String(val),x,y+5);
+    });
+    y+=11;
+    if(o.chart){
+      doc.addImage(await contractChartImage(c,t,CW,chartH,o.settle),'JPEG',M,y,CW,chartH);
+      y+=chartH+4;
+    }
+  }
+  return y+2;
+}
+
+async function _exportPDF(settle) {
   const m = state.months[state.currentMonthIdx];
 
   setStatus('⏳ Generating PDF…');
@@ -1250,59 +1365,16 @@ async function _exportPDF() {
     y += 5.5;
   });
 
-  // ── Charts: grab canvas images ──
-  const chartIds = ['chartByDate','chartByHour','chartByDow','chartUtil'];
-  const chartTitles = [
-    'Elastic TCore-Hours by Date',
-    'Elastic TCore-Hours by Hour of Day',
-    'Elastic TCore-Hours by Day of Week',
-    'TCore-Hour Utilization (Max & Avg)',
-  ];
+  // ── Contract term (figures only; the chart is in the All Months report) ──
+  y += 4;
+  const contract = await api('/api/contract'+(state.contractTerm==null?'':`?term=${state.contractTerm}`));
+  y = await pdfContractSection(doc, contract, y, {M, CW, PH, chart:false});
 
-  y += 5;
-  // First chart full width
-  for (let ci = 0; ci < chartIds.length; ci++) {
-    const canvas = $(chartIds[ci]);
-    if (!canvas) continue;
-    const imgData = canvas.toDataURL('image/png');
-
-    // Check if we need a new page
-    const isWide  = (ci === 0 || ci === 3);
-    const imgW    = isWide ? CW : CW / 2 - 3;
-    const imgH    = Math.round(imgW * canvas.height / canvas.width);
-
-    // Side-by-side: ci==1 left, ci==2 right
-    let x = M;
-    if (ci === 2) x = M + CW / 2 + 3;
-
-    // New page if needed (except ci==2 which shares row with ci==1)
-    if (ci !== 2 && y + imgH + 10 > PH - 10) {
-      doc.addPage();
-      fillRect(0, 0, PW, 8, TD_NAVY);
-      doc.setFont('helvetica','bold'); doc.setFontSize(8);
-      doc.setTextColor('#FFFFFF');
-      doc.text(`EPOD Report · ${m.label} (continued)`, M, 5.5);
-      y = 14;
-    }
-
-    // Section label
-    if (ci !== 2) {
-      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor(TD_NAVY);
-      if (ci === 1) {
-        // Print both labels side by side
-        doc.text(chartTitles[1], M, y);
-        doc.text(chartTitles[2], M + CW/2 + 3, y);
-      } else {
-        doc.text(chartTitles[ci], M, y);
-      }
-      y += 4;
-    }
-
-    doc.addImage(imgData, 'PNG', x, y, imgW, imgH);
-
-    // Advance y only after wide charts or after the second side-by-side
-    if (isWide || ci === 2) y += imgH + 8;
-  }
+  // ── Charts: redraw at the shape that fits the rest of this page ──
+  y += 2;
+  setPdfAspects((PH-11)-y-3*4-2*6, CW);
+  await loadMonth(m); await settle();
+  pdfMonthCharts(doc, y, {M, CW, PH});
 
   // ── Footer on each page ──
   const totalPages = doc.getNumberOfPages();
@@ -1407,6 +1479,11 @@ async function _exportAllPDF(settle) {
     const s=d.summary||{};
     grandElastic+=s.total_elastic_tcore_hours||0;
     grandCost+=s.total_cost||0;
+    if(y>PH-20){   // long tables continue on a new page
+      doc.addPage(); fillRect(0,0,PW,8,TD_NAVY);
+      doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
+      doc.text('EPOD Report · Monthly Summary (cont.)', M, 5.5); y=16;
+    }
     if(mi%2===0){doc.setFillColor('#F4F6F8');doc.rect(M,y-3.5,CW,5.5,'F');}
     doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor('#1A2B3C');
     const fmtE = v => (!v&&v!==0)?'—':v>=1?Math.ceil(v).toLocaleString('en-US'):Number(v).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4});
@@ -1426,9 +1503,16 @@ async function _exportAllPDF(settle) {
   doc.text('TOTAL', M+1, y);
   doc.text(fmtEGrand(grandElastic), M+colW[0]+1, y);
   doc.text(fmtCost(grandCost), M+colW[0]+colW[1]+colW[2]+colW[3]+1, y);
-  y+=8;
+  y+=10;
 
-  // ── Per-month pages ──
+  // ── Contract term: figures + consumed vs remaining chart, under the monthly summary ──
+  const contract = await api('/api/contract'+(state.contractTerm==null?'':`?term=${state.contractTerm}`));
+  await pdfContractSection(doc, contract, y, {M, CW, PH, chart:true, settle});
+
+  // ── Per-month pages: one page each. Charts are shaped to fill the space
+  //    under the month summary (header 26 + summary 31 + gap 4 = 61mm). ──
+  const CHART_TOP=61;
+  setPdfAspects((PH-11)-CHART_TOP-3*4-2*6, CW);
   for (const m of state.months) {
     // Render charts for this month by loading it (reuses existing chart instances)
     await loadMonth(m);
@@ -1473,30 +1557,7 @@ async function _exportAllPDF(settle) {
       y2+=5.5;
     });
 
-    y2+=4;
-    const chartIds=['chartByDate','chartByHour','chartByDow','chartUtil'];
-    const chartTitles=['Elastic TCore-Hours by Date','By Hour of Day','By Day of Week','TCore-Hour Utilization (Max & Avg)'];
-    for(let ci=0;ci<chartIds.length;ci++){
-      const canvas=$(chartIds[ci]); if(!canvas) continue;
-      // JPEG at 92% quality, no downsampling.
-      // PNG of Chart.js canvas is huge; JPEG at high quality is crisp for bar/line charts.
-      const oc = document.createElement('canvas');
-      oc.width  = canvas.width;
-      oc.height = canvas.height;
-      const ctx = oc.getContext('2d');
-      ctx.fillStyle = '#FFFFFF';
-      ctx.fillRect(0, 0, oc.width, oc.height);
-      ctx.drawImage(canvas, 0, 0);
-      const imgData = oc.toDataURL('image/jpeg', 0.92);
-      const isWide=(ci===0||ci===3);
-      const imgW=isWide?CW:CW/2-3;
-      const imgH=Math.round(imgW*canvas.height/canvas.width);
-      let x=M; if(ci===2) x=M+CW/2+3;
-      if(ci!==2 && y2+imgH+10>PH-10){doc.addPage();fillRect(0,0,PW,8,TD_NAVY);doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor('#FFFFFF');doc.text(`EPOD · ${m.label} (cont.)`,M,5.5);y2=14;}
-      if(ci!==2){doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(TD_NAVY);if(ci===1){doc.text(chartTitles[1],M,y2);doc.text(chartTitles[2],M+CW/2+3,y2);}else{doc.text(chartTitles[ci],M,y2);}y2+=4;}
-      doc.addImage(imgData,'JPEG',x,y2,imgW,imgH);
-      if(isWide||ci===2) y2+=imgH+8;
-    }
+    pdfMonthCharts(doc, Math.max(y2+4, CHART_TOP), {M, CW, PH});
   }
 
   // Footers
