@@ -1,182 +1,116 @@
-# EPOD Calculator — Web App
+# EPOD Calculator
 
-Flask + Redis + Docker web version of the EPOD TCore-Hour Calculator.  
-Runs in any browser, supports multiple simultaneous users.
+Web app for reporting Teradata Elastic Performance on Demand (EPOD) usage. Load a system profile and Viewpoint usage exports, and it calculates elastic TCore-hours by month and against the contract term.
+
+It runs in Docker and is used from a browser. Several people can use one deployment at the same time.
 
 ---
 
-## Quick Start (VM / Server)
+## Deploy
 
-### 1. Install Docker
+**Requirement:** Docker with the Compose plugin. Docker Desktop on Mac and Windows includes both. On Ubuntu / Debian:
 
 ```bash
-# Ubuntu / Debian
 sudo apt update
 sudo apt install -y docker.io docker-compose-plugin
-
-# Verify
-docker --version
-docker compose version
 ```
 
-> **Note:** Older systems may only have `docker-compose` (v1, with a hyphen).  
-> Install the modern plugin with: `sudo apt install docker-compose-plugin`
-
-### 2. Clone the repo
+**Install and start:**
 
 ```bash
 git clone https://github.com/bcsolomon/EPOD_Reporting.git
 cd EPOD_Reporting
-```
-
-### 3. Build and run
-
-```bash
 docker compose up --build -d
 ```
 
-Open in browser: `http://<your-server-ip>:5001` (or `http://localhost:5001` on your own machine).
+Open `http://localhost:5001`, or `http://<server-ip>:5001` from another machine.
 
-The only requirement is Docker with the Compose plugin (Docker Desktop on Mac/Windows includes both).
-Load a profile and usage CSVs with the buttons or by dragging them onto the page.
+The browser needs internet access: the charting and PDF libraries load from a public CDN.
 
----
-
-## Updating
-
-After pushing changes from your laptop:
+**Update to the latest version:**
 
 ```bash
-cd EPOD_Reporting
 git pull
 docker compose up --build -d
 ```
 
----
-
-## Run Locally (Laptop)
+**Stop:**
 
 ```bash
-git clone https://github.com/bcsolomon/EPOD_Reporting.git
-cd EPOD_Reporting
-docker compose up --build
-# Open http://localhost:5001
+docker compose down        # stop; saved profiles are kept
+docker compose down -v     # stop and delete saved profiles
 ```
 
 ---
 
-## Development Workflow (Laptop → GitHub → VM)
+## Use
 
-```bash
-# On your laptop — push changes
-cd /path/to/EPOD_Reporting
-git add -A
-git commit -m "describe your change"
-git push
+### 1. Load or create a profile
 
-# On the VM — pull and redeploy
-git pull
-docker compose up --build -d
-```
+A profile describes one system. Use **Load Profile**, or drag a profile `.json` file onto the page. To create or change one, click **New / Edit**.
+
+| Field | Meaning |
+|---|---|
+| Site ID | Identifies the system. The profile is saved and downloaded under this name. |
+| Model | System model, shown on reports. |
+| Nodes, CPU Cores per Node | System size. |
+| Total System TCore | From the SPA. |
+| Licensed TCore % | Share of system TCore that is licensed. |
+| Elastic Tier 1 %, Tier 2 % | Share available as elastic. Licensed + Tier 1 + Tier 2 must equal 100. Set Tier 2 to 0 for a single-tier system. |
+| Tier 1 / Tier 2 Price | Optional price per TCore-hour, used for the cost figures. |
+| Contract Start | The system availability date. Elastic usage resets on each anniversary of this date. |
+| Contract End | Filled in as 12 months from the start. Edit it for terms that are not exactly 12 months. |
+| Tier 1 / Tier 2 Contracted TCore-Hours | Entitlement for each contract term. Leave at 0 if there is none. |
+
+**Save Profile** stores the profile on the server, where everyone using the deployment can load it. **⬇ Save** downloads it to your computer as `<Site ID>.epod_profile.json`.
+
+### 2. Add usage data
+
+Click **Add CSV File(s)**, or drag CSV files onto the page. These are the elastic performance exports from Viewpoint (`elasticPerf_*.csv`), hourly or 10-minute interval. Add as many months as you need; each file is listed and can be removed with the **×** next to it.
+
+### 3. Calculate
+
+Click **Calculate All Months**. Use the arrows under **Viewing Month** to move between months.
+
+| Tab | Shows |
+|---|---|
+| Data | Hour-by-hour usage for the month being viewed. Hours with elastic usage are highlighted. |
+| Charts | Elastic usage by date, hour of day and day of week, and TCore utilization. |
+| Trending | Elastic usage over a day, week, month, year or custom date range. |
+| Monthly Summary | Elastic TCore-hours and cost for every month loaded. |
+| Contract Term | Contracted, consumed and remaining TCore-hours for the contract term, with a projection to the end of the term. |
+
+### 4. Export
+
+The **Actions** panel exports the month being viewed, or all months, as CSV or PDF.
+
+---
+
+## Contract term tracking
+
+The **Contract Term** tab needs a contract start date in the profile. It counts elastic usage from the contract start, not the calendar year, so a term running August to August is tracked August to August.
+
+- **Reset:** consumed hours reset on each anniversary of the contract start date. Use **Prev Term** / **Next Term** to view other terms of a multi-year contract.
+- **Adjusted end dates:** if the end date is edited so that less than a full year follows the last anniversary, the final term is extended to the end date instead of starting a short new term. A 13-month contract is tracked as a single 13-month term.
+- **Projection:** the dashed lines carry the average daily usage so far in the term forward to the term end. The tab also shows the date the entitlement is projected to run out, if it would before the term ends.
+- **Missing months:** months inside the term with no CSV loaded are marked "No data" and count as zero. Load every month of the term for an accurate total.
 
 ---
 
 ## Configuration
 
-All config is via environment variables, set in `.env` or `docker-compose.yml`:
+The defaults work without any setup. Changes are made in `docker-compose.yml`, followed by `docker compose up -d`.
 
-| Variable | Default | Description |
+| Setting | Default | How to change |
 |---|---|---|
-| `SECRET_KEY` | *(random, generated on first start)* | Session cookie signing key. Optional — only set it to supply your own |
-| `REDIS_URL` | `redis://redis:6379/0` | Redis connection string |
-| `SESSION_TTL_HOURS` | `24` | How long session data persists in Redis |
-| `PROFILES_DIR` | `/app/profiles` | Where saved profiles are stored |
-| `PORT` | `5001` | Listening port |
+| Port | `5001` | Change the first number in `ports: "5001:5001"`, e.g. `"8080:5001"`. |
+| Session lifetime | 24 hours | Change `SESSION_TTL_HOURS`. This is how long an idle session's uploaded data is kept. |
+| Session signing key | random, generated on first start | Optional. To supply your own, put `SECRET_KEY=<value>` in a `.env` file next to `docker-compose.yml`. |
 
 ---
 
-## Multi-User Notes
+## Data handling
 
-- Each browser session gets its own isolated workspace (CSV data + calculations)
-- Saved profiles (`.json` files) are shared across all users via the `epod_profiles` Docker volume
-- Session data is stored in Redis and expires after `SESSION_TTL_HOURS` (default 24h)
-- Redis data is **not persisted to disk** — sessions clear on container restart (intentional)
-- Profiles survive restarts via the `epod_profiles` named volume
-
----
-
-## Profile Format
-
-Profiles are JSON files (`*.epod_profile.json`), edited via **New / Edit** and downloaded with **⬇ Save**:
-
-```json
-{
-  "system_id": "EXAMPLE-SYSTEM",
-  "model": "Enter Model",
-  "nodes": 4,
-  "cpu_cores_per_node": 32,
-  "system_tcore_total": 20.72,
-  "licensed_tcore_pct": 50.0,
-  "elastic_tier1_pct": 50.0,
-  "elastic_tier2_pct": 0.0,
-  "tier1_price_per_tcore_hour": 0.0,
-  "tier2_price_per_tcore_hour": 0.0,
-  "tier1_contracted_tcore_hours": 2000.0,
-  "tier2_contracted_tcore_hours": 0.0,
-  "contract_start_date": "2025-08-01",
-  "contract_end_date": "2026-07-31"
-}
-```
-
-- `tier1_contracted_tcore_hours` / `tier2_contracted_tcore_hours` — entitlement per contract term (0 = none).
-- `contract_start_date` — system availability date. Usage resets on each anniversary.
-- `contract_end_date` — defaults to 12 months from the start; can be edited for one-off terms.
-  If the edited end date leaves less than a full year after the last anniversary, the final
-  term is extended rather than split.
-- Older profiles without the four contract fields still load; the fields are added on save.
-
-The **Contract Term** tab shows contracted / consumed / remaining per tier for the term,
-a month-by-month table, and a consumed-vs-remaining line chart with a straight-line projection
-(average daily burn over the loaded data) to the end of the term.
-
----
-
-## Supported CSV Formats
-
-The app accepts Viewpoint elastic performance exports in two variants:
-
-| Format | Header style | Interval | Example filename |
-|---|---|---|---|
-| Viewpoint GUI export | `Start Time` (title-case) | Hourly or sub-hourly | `elasticPerf_*.csv` |
-| Viewpoint API export | `startTime` (camelCase) | 10-min intervals | `January_VP_Export.csv` |
-
-Already-calculated EPOD output files are detected and rejected with a clear error message.
-
----
-
-## File Structure
-
-```
-EPOD_Reporting/
-  app.py              — Flask routes and Redis-backed session management
-  epod_engine.py      — Pure calculation engine (shared with desktop app)
-  templates/
-    index.html        — Single-page frontend (Chart.js, jsPDF, vanilla JS)
-  Dockerfile
-  docker-compose.yml
-  requirements.txt
-  .gitignore
-  .env                — Optional overrides, e.g. SECRET_KEY (never commit this)
-```
-
----
-
-## Stopping / Removing
-
-```bash
-# Stop containers (keeps data)
-docker compose down
-
-# Stop and remove all volumes (wipes profiles and sessions)
-docker compose down -v
-```
+- Each browser session has its own uploaded CSVs and results. Other users cannot see them.
+- Uploaded data is held in memory only. It is removed after `SESSION_TTL_HOURS` without use, and when the containers restart.
+- Saved profiles are shared by everyone using the deployment and are kept across restarts and updates.
