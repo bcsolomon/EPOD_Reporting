@@ -8,12 +8,7 @@ It runs in Docker and is used from a browser. Several people can use one deploym
 
 ## Deploy
 
-**Requirement:** Docker with the Compose plugin. Docker Desktop on Mac and Windows includes both. On Ubuntu / Debian:
-
-```bash
-sudo apt update
-sudo apt install -y docker.io docker-compose-plugin
-```
+**Requirement:** Docker, with Docker Compose, installed and running.
 
 **Install and start:**
 
