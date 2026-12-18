@@ -4,6 +4,7 @@ Multi-user safe: session data stored in Redis, shared across all workers.
 """
 
 import os
+import re
 import json
 import math
 import uuid
@@ -20,6 +21,7 @@ from epod_engine import (
     filter_hourly_by_range, summarise_hourly,
     build_chart_data, build_trend_data,
     derive_profile_values, load_profile, save_profile,
+    build_contract_data, parse_iso_date, default_contract_end, CONTRACT_KEYS,
 )
 
 app = Flask(__name__)
@@ -55,7 +57,44 @@ EXAMPLE_PROFILE = {
     "elastic_tier2_pct":          0.0,
     "tier1_price_per_tcore_hour": 0.0,
     "tier2_price_per_tcore_hour": 0.0,
+    "tier1_contracted_tcore_hours": 0.0,
+    "tier2_contracted_tcore_hours": 0.0,
+    "contract_start_date":          "",
+    "contract_end_date":            "",
 }
+
+
+def normalize_contract_fields(profile: dict):
+    """
+    Bring a profile up to the current format (adds the contract entitlement
+    and term fields to older profiles) and validate them.
+    Returns an error string, or None if OK. Mutates `profile`.
+    """
+    for k in CONTRACT_KEYS:
+        profile.setdefault(k, DEFAULT_PROFILE[k])
+    for k in ("tier1_contracted_tcore_hours", "tier2_contracted_tcore_hours"):
+        try:
+            profile[k] = float(profile[k] or 0)
+        except (TypeError, ValueError):
+            return f"{k} must be a number"
+        if profile[k] < 0:
+            return f"{k} cannot be negative"
+    start_s = str(profile["contract_start_date"] or "").strip()
+    end_s   = str(profile["contract_end_date"] or "").strip()
+    start, end = parse_iso_date(start_s), parse_iso_date(end_s)
+    if start_s and not start:
+        return "Contract start date must be YYYY-MM-DD"
+    if end_s and not end:
+        return "Contract end date must be YYYY-MM-DD"
+    if end and not start:
+        return "Contract end date requires a contract start date"
+    if start and not end:
+        end = default_contract_end(start)      # 12-month term by default
+    if start and end < start:
+        return "Contract end date must be on or after the start date"
+    profile["contract_start_date"] = start.isoformat() if start else ""
+    profile["contract_end_date"]   = end.isoformat()   if end   else ""
+    return None
 
 
 # ── Workspace helpers (Redis-backed) ──────────────────────────────────────
@@ -95,7 +134,10 @@ def save_workspace(ws: dict) -> None:
 
 @app.route("/")
 def index():
-    return render_template("index.html")
+    resp = app.make_response(render_template("index.html"))
+    resp.headers["Cache-Control"] = "no-store, no-cache, must-revalidate, max-age=0"
+    resp.headers["Pragma"] = "no-cache"
+    return resp
 
 
 # ── Clear session ──────────────────────────────────────────────────────────
@@ -137,9 +179,12 @@ def get_profile(name):
 def save_profile_endpoint():
     data    = request.json
     profile = data.get("profile", {})
-    name    = data.get("name", profile.get("system_id", "profile"))
+    # The profile is named after its Site ID (system_id). A supplied name is
+    # only a fallback for profile files that have no Site ID.
+    name = str(profile.get("system_id") or data.get("name") or "").strip()
+    name = re.sub(r"[^A-Za-z0-9_.-]", "_", name).strip(".")   # safe as a file name
     if not name:
-        return jsonify({"error": "Profile name required"}), 400
+        return jsonify({"error": "Site ID required — the profile is saved under it"}), 400
 
     lic   = float(profile.get("licensed_tcore_pct", 0))
     t1    = float(profile.get("elastic_tier1_pct", 0))
@@ -147,6 +192,10 @@ def save_profile_endpoint():
     total = round(lic + t1 + t2, 4)
     if abs(total - 100.0) > 0.01:
         return jsonify({"error": f"Licensed% + Tier1% + Tier2% must equal 100 (got {total})"}), 400
+
+    err = normalize_contract_fields(profile)
+    if err:
+        return jsonify({"error": err}), 400
 
     # Save to shared profiles dir (available to all users)
     path = PROFILES_DIR / f"{name}.json"
@@ -313,8 +362,6 @@ def calculate():
             "tier1_cost":         round(s["tier1_cost"], 2),
             "tier2_cost":         round(s["tier2_cost"], 2),
             "total_cost":         round(s["total_cost"], 2),
-            "elastic_hours":      s["elastic_hours"],
-            "row_count":          s["row_count"],
         })
 
     grand = sum(r["total_elastic"] for r in months_summary)
@@ -370,6 +417,17 @@ def trend():
     trend   = build_trend_data(hourly, grain)
 
     return jsonify({"summary": summary, "trend": trend, "rows": len(hourly)})
+
+
+# ── Contract term / entitlement ───────────────────────────────────────────
+
+@app.route("/api/contract", methods=["GET"])
+def contract():
+    ws = get_workspace()
+    if not ws["all_hourly"]:
+        return jsonify({"error": "No calculated data. Run Calculate first."}), 400
+    term = request.args.get("term", default=None, type=int)
+    return jsonify(build_contract_data(ws["all_hourly"], ws["profile"], term))
 
 
 # ── Data range ────────────────────────────────────────────────────────────

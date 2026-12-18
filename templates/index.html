@@ -104,6 +104,12 @@
   td    { padding: 6px 10px; text-align: center; border-bottom: 1px solid var(--mid); }
   tr:hover td { background: var(--mid); }
   tr.elastic td { background: var(--elastic-bg); color: var(--elastic-fg); }
+  tr.projected td { color: var(--muted); font-style: italic; }
+  .field-hint { font-size: 11px; color: var(--muted); margin-top: 3px; }
+  .tier-title { font-size: 12px; font-weight: 700; color: var(--td-navy); letter-spacing: .04em;
+                text-transform: uppercase; margin: 6px 0 8px; }
+  .kpi-tile .kpi-value.sm { font-size: 20px; }
+  .kpi-tile .kpi-value.over { color: #D32F2F; }
   .empty-msg { text-align: center; padding: 32px; color: var(--muted); font-size: 14px; }
 
   /* ── Month navigator ── */
@@ -164,6 +170,16 @@
   .alert-error { background: #FDECEA; color: #B71C1C; border: 1px solid #FFCDD2; }
   .alert-ok    { background: #E8F5E9; color: #1B5E20; border: 1px solid #C8E6C9; }
 
+  /* ── Drag-and-drop overlay ── */
+  #dropOverlay { display: none; position: fixed; inset: 0; z-index: 200; pointer-events: none;
+                 background: rgba(0,35,60,.72); align-items: center; justify-content: center; }
+  #dropOverlay.open { display: flex; }
+  #dropOverlay div { border: 3px dashed var(--td-orange); border-radius: 14px; padding: 36px 56px;
+                     color: #fff; font-size: 20px; font-weight: 700; }
+
+  .drop-hint { font-size: 11px; color: var(--muted); text-align: center;
+               border: 1px dashed var(--border); border-radius: 5px; padding: 5px 6px; }
+
   /* ── File input — label wraps a hidden input, no overlay tricks ── */
   input[type=file] { display: none; }
   label.file-label { display: block; cursor: pointer;
@@ -195,6 +211,7 @@
           <button class="btn-ghost btn-sm" onclick="downloadProfile()" title="Save profile to your computer">⬇ Save</button>
           <button class="btn-ghost btn-sm" onclick="clearProfile()" title="Reset to example profile" style="color:#D32F2F">✕ Clear</button>
         </div>
+        <div class="drop-hint">⇩ or drag &amp; drop a profile (.json) anywhere on this page</div>
         <div class="profile-info" id="profileInfo">No profile loaded</div>
       </div>
     </div>
@@ -207,6 +224,7 @@
           <span class="btn btn-primary btn-full" style="margin:0;width:100%;display:block;text-align:center;padding:8px 16px;border-radius:5px;font-size:13px;font-family:inherit;font-weight:700;cursor:pointer;">📂 Add CSV File(s)</span>
         </label>
         <input type="file" accept=".csv" id="csvFileInput" multiple onchange="uploadCSV(this)">
+        <div class="drop-hint">⇩ or drag &amp; drop CSV files anywhere on this page</div>
         <div id="csvFileList" style="font-size:12px;color:var(--muted);margin-top:6px">
           <div id="csvInfo">No files loaded</div>
         </div>
@@ -253,6 +271,7 @@
         <button class="tab" onclick="showTab('charts',this)">Charts</button>
         <button class="tab" onclick="showTab('trending',this)">Trending</button>
         <button class="tab" onclick="showTab('summary',this)">Monthly Summary</button>
+        <button class="tab" onclick="showTab('contract',this)">Contract Term</button>
       </div>
 
       <!-- DATA TAB -->
@@ -271,7 +290,7 @@
               <th>Tier 1 Elastic</th><th>Tier 2 Elastic</th>
               <th>Total Elastic</th><th>⚡</th>
             </tr></thead>
-            <tbody id="dataTableBody"><tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr></tbody>
+            <tbody id="dataTableBody"><tr><td colspan="10" class="empty-msg">Load a CSV (button or drag &amp; drop) and run Calculate</td></tr></tbody>
           </table>
         </div>
       </div>
@@ -323,7 +342,6 @@
           <div class="kpi-tile"><div class="kpi-label">Total Elastic</div><div class="kpi-value" id="tKpiElastic">—</div><div class="kpi-unit">TCore-Hours</div></div>
           <div class="kpi-tile"><div class="kpi-label">Tier 1</div><div class="kpi-value" id="tKpiT1">—</div><div class="kpi-unit">TCore-Hours</div></div>
           <div class="kpi-tile"><div class="kpi-label">Tier 2</div><div class="kpi-value" id="tKpiT2">—</div><div class="kpi-unit">TCore-Hours</div></div>
-          <div class="kpi-tile"><div class="kpi-label">Elastic Hours</div><div class="kpi-value" id="tKpiEH">—</div><div class="kpi-unit">hrs</div></div>
           <div class="kpi-tile"><div class="kpi-label">Total Cost</div><div class="kpi-value" id="tKpiCost">—</div><div class="kpi-unit">$</div></div>
         </div>
         <div id="trendEmpty" class="empty-msg">Run a calculation, then select a date range</div>
@@ -350,10 +368,37 @@
               <th>Month</th><th>Total Elastic TCore-Hrs</th>
               <th>Tier 1</th><th>Tier 2</th>
               <th>Tier 1 Cost</th><th>Tier 2 Cost</th><th>Total Cost</th>
-              <th>Elastic Hrs</th><th>Total Hrs</th>
             </tr></thead>
-            <tbody id="summaryTableBody"><tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr></tbody>
+            <tbody id="summaryTableBody"><tr><td colspan="7" class="empty-msg">Run Calculate to populate</td></tr></tbody>
           </table>
+        </div>
+      </div>
+
+      <!-- CONTRACT TERM TAB -->
+      <div id="tab-contract" class="tab-panel">
+        <div id="contractEmpty" class="empty-msg">Run a calculation to see contract term usage</div>
+        <div id="contractContent" style="display:none">
+          <div class="trend-ctrl">
+            <div>
+              <span style="font-size:12px;color:var(--muted);margin-right:6px">Contract term:</span>
+              <span class="date-range-disp" id="contractRangeLabel">—</span>
+              <span style="font-size:12px;color:var(--muted);margin-left:8px" id="contractTermCount"></span>
+            </div>
+            <div style="font-size:12px;color:var(--muted)" id="contractElapsed"></div>
+            <div style="margin-left:auto;display:flex;gap:6px">
+              <button class="btn-ghost btn-sm" onclick="shiftContractTerm(-1)">◀ Prev Term</button>
+              <button class="btn-ghost btn-sm" onclick="shiftContractTerm(1)">Next Term ▶</button>
+              <button class="btn-ghost btn-sm" onclick="openProfileModal()">Edit Contract</button>
+            </div>
+          </div>
+          <div id="contractTiers"></div>
+          <div class="table-wrap" style="margin-top:14px">
+            <table id="contractTable">
+              <thead id="contractTableHead"></thead>
+              <tbody id="contractTableBody"></tbody>
+            </table>
+          </div>
+          <div style="font-size:11px;color:var(--muted);margin-top:8px" id="contractNote"></div>
         </div>
       </div>
 
@@ -362,6 +407,8 @@
 </div><!-- /layout -->
 
 <div class="status" id="statusBar">Ready</div>
+
+<div id="dropOverlay"><div>Drop profile (.json) or usage CSV files to load</div></div>
 
 <!-- ── Profile Editor Modal ── -->
 <div class="modal-bg" id="profileModal">
@@ -374,7 +421,7 @@
       <div id="profileValidation" class="validation-msg"></div>
       <div class="section-label">User Required</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">
-        <div class="field"><label>System ID</label><input id="p_system_id"></div>
+        <div class="field"><label>Site ID</label><input id="p_system_id"></div>
         <div class="field"><label>Model</label><input id="p_model"></div>
         <div class="field"><label>Nodes</label><input id="p_nodes" type="number" oninput="updateCalcFields()"></div>
         <div class="field"><label>CPU Cores per Node</label><input id="p_cpu_cores" type="number" oninput="updateCalcFields()"></div>
@@ -384,6 +431,14 @@
         <div class="field"><label>Elastic Tier 2 % (0=single-tier)</label><input id="p_t2_pct" type="number" step="0.01" oninput="updateCalcFields()"></div>
         <div class="field"><label>Tier 1 Price / TCore-Hour ($)</label><input id="p_t1_price" type="number" step="0.01"></div>
         <div class="field"><label>Tier 2 Price / TCore-Hour ($)</label><input id="p_t2_price" type="number" step="0.01"></div>
+      </div>
+      <div class="section-label">Contract Term &amp; Entitlement</div>
+      <div style="display:grid;grid-template-columns:1fr 1fr;gap:0 14px">
+        <div class="field"><label>Contract Start (System Availability Date)</label><input id="p_c_start" type="date" onchange="onContractStartChange()"></div>
+        <div class="field"><label>Contract End Date</label><input id="p_c_end" type="date" onchange="onContractEndChange()">
+          <div class="field-hint" id="p_c_end_hint">Auto-set to 12 months from start — edit if needed</div></div>
+        <div class="field"><label>Tier 1 Contracted TCore-Hours (per term)</label><input id="p_t1_ent" type="number" step="1" min="0"></div>
+        <div class="field"><label>Tier 2 Contracted TCore-Hours (per term)</label><input id="p_t2_ent" type="number" step="1" min="0"></div>
       </div>
       <div class="section-label">Calculated (updates as you type)</div>
       <div style="display:grid;grid-template-columns:1fr 1fr;gap:6px">
@@ -398,7 +453,6 @@
       </div>
     </div>
     <div class="modal-footer">
-      <input id="p_save_name" placeholder="Profile name" style="width:160px;padding:6px 10px;border:1px solid var(--border);border-radius:5px;font-size:13px">
       <button class="btn-ghost" onclick="closeProfileModal()">Cancel</button>
       <button class="btn-primary" onclick="saveProfile()">Save Profile</button>
     </div>
@@ -444,6 +498,7 @@ const state = {
   trendStart:      null,
   trendEnd:        null,
   charts:          {},
+  contractTerm:    null,   // null = term containing the latest data
 };
 
 const cal = { year:0, month:0, start:null, end:null, selecting:'start', min:null, max:null };
@@ -484,6 +539,7 @@ function showTab(name,btn) {
   document.querySelectorAll('.tab').forEach(b=>b.classList.remove('active'));
   $('tab-'+name).classList.add('active'); btn.classList.add('active');
   if(name==='trending'&&state.trendStart) renderTrend();
+  if(name==='contract'&&state.months.length) loadContract();
   if(name==='charts'&&state.currentMonthIdx>=0){
     const m=state.months[state.currentMonthIdx];
     if(m) fetch(`/api/month/${m.year}/${m.month}`).then(r=>r.json()).then(d=>{ if(!d.error) renderMonthCharts(d.chart,m.label); });
@@ -499,11 +555,43 @@ function openProfileModal() {
     $('p_stcore').value=p.system_tcore_total??20.72; $('p_lic_pct').value=p.licensed_tcore_pct??50;
     $('p_t1_pct').value=p.elastic_tier1_pct??50; $('p_t2_pct').value=p.elastic_tier2_pct??0;
     $('p_t1_price').value=p.tier1_price_per_tcore_hour??0; $('p_t2_price').value=p.tier2_price_per_tcore_hour??0;
-    $('p_save_name').value=d.profile_name||p.system_id||''; updateCalcFields();
+    $('p_c_start').value=p.contract_start_date||''; $('p_c_end').value=p.contract_end_date||'';
+    $('p_t1_ent').value=p.tier1_contracted_tcore_hours??0; $('p_t2_ent').value=p.tier2_contracted_tcore_hours??0;
+    contractEndAuto=!$('p_c_end').value||$('p_c_end').value===defaultContractEnd($('p_c_start').value);
+    updateContractEndHint();
+    updateCalcFields();
   });
   $('profileModal').classList.add('open');
 }
 function closeProfileModal(){ $('profileModal').classList.remove('open'); }
+
+// Contract end date defaults to 12 months from the start date (day before the
+// first anniversary). It follows the start date until the user edits it by hand.
+let contractEndAuto=true;
+function defaultContractEnd(startIso) {
+  if(!startIso) return '';
+  const d=new Date(startIso+'T12:00:00'); d.setFullYear(d.getFullYear()+1); d.setDate(d.getDate()-1);
+  return isoDate(d);
+}
+function updateContractEndHint() {
+  const s=$('p_c_start').value, e=$('p_c_end').value, el=$('p_c_end_hint');
+  if(!s){ el.innerHTML='Auto-set to 12 months from start — edit if needed'; return; }
+  if(contractEndAuto||e===defaultContractEnd(s)) el.innerHTML='Auto: 12 months from start — edit if needed';
+  else el.innerHTML='Manually adjusted · <a href="#" onclick="resetContractEnd();return false" style="color:var(--td-orange)">reset to 12 months</a>';
+}
+function onContractStartChange() {
+  if(contractEndAuto||!$('p_c_end').value) { $('p_c_end').value=defaultContractEnd($('p_c_start').value); contractEndAuto=true; }
+  updateContractEndHint();
+}
+function onContractEndChange() {
+  const s=$('p_c_start').value;
+  if(!$('p_c_end').value){ $('p_c_end').value=defaultContractEnd(s); contractEndAuto=true; }
+  else contractEndAuto=($('p_c_end').value===defaultContractEnd(s));
+  updateContractEndHint();
+}
+function resetContractEnd() {
+  $('p_c_end').value=defaultContractEnd($('p_c_start').value); contractEndAuto=true; updateContractEndHint();
+}
 
 function updateCalcFields() {
   const nodes=parseFloat($('p_nodes').value)||0, cpus=parseFloat($('p_cpu_cores').value)||0;
@@ -523,15 +611,22 @@ function updateCalcFields() {
 async function saveProfile() {
   const lic=parseFloat($('p_lic_pct').value)||0, t1=parseFloat($('p_t1_pct').value)||0, t2=parseFloat($('p_t2_pct').value)||0;
   if(Math.abs(lic+t1+t2-100)>0.001){alert('Percentages must sum to 100%');return;}
-  const profile={system_id:$('p_system_id').value,model:$('p_model').value,nodes:parseInt($('p_nodes').value),
+  if(!$('p_system_id').value.trim()){alert('Enter a Site ID — the profile is saved under it.');$('p_system_id').focus();return;}
+  const profile={system_id:$('p_system_id').value.trim(),model:$('p_model').value,nodes:parseInt($('p_nodes').value),
     cpu_cores_per_node:parseInt($('p_cpu_cores').value),system_tcore_total:parseFloat($('p_stcore').value),
     licensed_tcore_pct:lic,elastic_tier1_pct:t1,elastic_tier2_pct:t2,
     tier1_price_per_tcore_hour:parseFloat($('p_t1_price').value)||0,
-    tier2_price_per_tcore_hour:parseFloat($('p_t2_price').value)||0};
-  const name=$('p_save_name').value||profile.system_id||'profile';
-  const res=await api('/api/profile',{method:'POST',body:JSON.stringify({profile,name})});
+    tier2_price_per_tcore_hour:parseFloat($('p_t2_price').value)||0,
+    tier1_contracted_tcore_hours:parseFloat($('p_t1_ent').value)||0,
+    tier2_contracted_tcore_hours:parseFloat($('p_t2_ent').value)||0,
+    contract_start_date:$('p_c_start').value||'',
+    contract_end_date:$('p_c_end').value||''};
+  if(profile.contract_end_date&&!profile.contract_start_date){alert('Enter a contract start date, or clear the end date.');return;}
+  if(profile.contract_start_date&&profile.contract_end_date<profile.contract_start_date){alert('Contract end date must be on or after the start date.');return;}
+  const res=await api('/api/profile',{method:'POST',body:JSON.stringify({profile})});
   if(res.error){alert(res.error);return;}
-  closeProfileModal(); refreshProfileInfo(); setStatus(`Profile saved: ${name}`);
+  closeProfileModal(); refreshProfileInfo(); setStatus(`Profile saved: ${res.name}`);
+  state.contractTerm=null; if(state.months.length) loadContract();
 }
 
 async function clearProfile() {
@@ -545,9 +640,10 @@ async function clearProfile() {
   $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
   ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
   $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
-  $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+  $('summaryTableBody').innerHTML='<tr><td colspan="7" class="empty-msg">Run Calculate to populate</td></tr>';
   ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
-  ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+  ['tKpiElastic','tKpiT1','tKpiT2','tKpiCost'].forEach(id=>$(id).textContent='—');
+  resetContractTab();
   $('trendRangeLabel').textContent='No data';
   $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
   $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
@@ -557,21 +653,25 @@ async function clearProfile() {
 
 async function loadProfileFile(input) {
   const file=input.files[0]; if(!file) return;
+  await loadProfileFromFile(file);
+  input.value='';   // reset so the same file can be re-selected
+}
+async function loadProfileFromFile(file) {
   try {
     const profile=JSON.parse(await file.text());
+    // Profile is named after its Site ID; the file name is only a fallback for files without one
     const name=file.name.replace('.epod_profile.json','').replace('.json','');
     const res=await api('/api/profile',{method:'POST',body:JSON.stringify({profile,name})});
     if(res.error){alert(res.error);return;}
-    // Reset input so same file can be re-selected
-    input.value='';
-    refreshProfileInfo(); setStatus(`Profile loaded: ${name}`);
-  } catch(e){ alert('Could not parse profile file: '+e.message); input.value=''; }
+    refreshProfileInfo(); setStatus(`Profile loaded: ${res.name}`);
+    state.contractTerm=null; if(state.months.length) loadContract();
+  } catch(e){ alert(`Could not parse profile file ${file.name}: ${e.message}`); }
 }
 
 function downloadProfile() {
   api('/api/profile/active').then(d => {
     const p=d.profile||{};
-    const name=(d.profile_name||p.system_id||'profile').replace(/[^a-z0-9_-]/gi,'_');
+    const name=(p.system_id||d.profile_name||'profile').trim().replace(/[^a-z0-9_-]/gi,'_');   // file is named after the Site ID
     const json=JSON.stringify(p, null, 2);
     const a=document.createElement('a');
     a.href='data:application/json;charset=utf-8,'+encodeURIComponent(json);
@@ -630,9 +730,10 @@ async function removeFile(filename) {
     $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
     ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
     $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
-    $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+    $('summaryTableBody').innerHTML='<tr><td colspan="7" class="empty-msg">Run Calculate to populate</td></tr>';
     ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
-    ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+    ['tKpiElastic','tKpiT1','tKpiT2','tKpiCost'].forEach(id=>$(id).textContent='—');
+  resetContractTab();
     $('trendRangeLabel').textContent='No data';
     $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
     $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
@@ -645,7 +746,10 @@ async function removeFile(filename) {
 }
 
 async function uploadCSV(input) {
-  const files = Array.from(input.files);
+  await uploadCSVFiles(Array.from(input.files));
+  input.value = '';   // reset so the same files can be re-selected
+}
+async function uploadCSVFiles(files) {
   if (!files.length) return;
   // Upload files one at a time, accumulating
   let lastRes = null;
@@ -660,8 +764,6 @@ async function uploadCSV(input) {
       setStatus(`Added ${file.name} — ${res.rows.toLocaleString()} rows`);
     } catch(e) { setStatus(`Upload error (${file.name}): ${e.message}`); }
   }
-  // Reset input so same files can be re-selected
-  input.value = '';
   if (!lastRes) return;
   // Refresh state from final response
   state.months = lastRes.months;
@@ -691,6 +793,7 @@ async function calculate() {
       state.currentMonthIdx = sameIdx >= 0 ? sameIdx : res.months.length - 1;
       await loadMonth(state.months[state.currentMonthIdx]);
     }
+    state.contractTerm=null; loadContract();
     const dr=await api('/api/data-range');
     state.allHourlyDates={min:dr.min, max:dr.max};
     if(dr.min&&dr.max){
@@ -770,7 +873,7 @@ async function loadMonth(m) {
   $('kpiT1').textContent=Math.round(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
   $('kpiT2').textContent=Math.round(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
   $('kpiCost').textContent=fmtCost(s.total_cost);
-  $('monthKpi').textContent=`Elastic: ${fmtNum(s.total_elastic_tcore_hours)} TCore-Hrs · ${s.row_count.toLocaleString()} rows`;
+  $('monthKpi').textContent=`Elastic: ${fmtNum(s.total_elastic_tcore_hours)} TCore-Hrs`;
   populateDataTable(res.hourly); renderMonthCharts(res.chart, m.label); updateMonthLabel();
 }
 
@@ -814,8 +917,7 @@ function populateSummaryTable(months) {
     if(m.total_elastic>0) tr.classList.add('elastic');
     tr.innerHTML=`<td><strong>${m.label}</strong></td>`
       +`<td>${fmtNum(m.total_elastic)}</td><td>${fmtNum(m.tier1)}</td><td>${fmtNum(m.tier2)}</td>`
-      +`<td>${fmtCost(m.tier1_cost)}</td><td>${fmtCost(m.tier2_cost)}</td><td>${fmtCost(m.total_cost)}</td>`
-      +`<td>${m.elastic_hours.toLocaleString()}</td><td>${m.row_count.toLocaleString()}</td>`;
+      +`<td>${fmtCost(m.tier1_cost)}</td><td>${fmtCost(m.tier2_cost)}</td><td>${fmtCost(m.total_cost)}</td>`;
     tbody.appendChild(tr);
   });
   $('sKpiMonths').textContent=months.length;
@@ -867,7 +969,6 @@ async function renderTrend() {
   $('tKpiElastic').textContent=Math.round(s.total_elastic_tcore_hours).toLocaleString('en-US');
   $('tKpiT1').textContent=Math.round(s.total_tier1_elastic_tcore_hours).toLocaleString('en-US');
   $('tKpiT2').textContent=Math.round(s.total_tier2_elastic_tcore_hours).toLocaleString('en-US');
-  $('tKpiEH').textContent=s.elastic_hours.toLocaleString();
   $('tKpiCost').textContent=fmtCost(s.total_cost);
   $('trendEmpty').style.display='none'; $('trendContent').style.display='block';
   const eVals=t.elastic.map(v=>Math.round(v));
@@ -877,6 +978,108 @@ async function renderTrend() {
     [{label:'Max',data:t.tcore_max,borderColor:GREEN,backgroundColor:'rgba(0,102,68,.08)',tension:.3},
      {label:'Avg',data:t.tcore_avg,borderColor:YELLOW,borderDash:[5,3],tension:.3}],
     {plugins:{legend:{display:true,labels:{color:TD_NAVY}},title:{display:true,text:'TCore-Hour Utilization',color:TD_NAVY}}});
+}
+
+// ── Contract term ──────────────────────────────────────────────────────────
+function resetContractTab() {
+  state.contractTerm=null;
+  ['contractT1','contractT2'].forEach(id=>{ if(state.charts[id]){ state.charts[id].destroy(); delete state.charts[id]; } });
+  $('contractTiers').innerHTML='';
+  $('contractEmpty').textContent='Run a calculation to see contract term usage';
+  $('contractEmpty').style.display='block'; $('contractContent').style.display='none';
+}
+
+function shiftContractTerm(dir) {
+  const c=state.contractData; if(!c||!c.configured) return;
+  const idx=c.term_index+dir; if(idx<0||idx>=c.term_count) return;
+  state.contractTerm=idx; loadContract();
+}
+
+async function loadContract() {
+  const q=state.contractTerm==null?'':`?term=${state.contractTerm}`;
+  const c=await api('/api/contract'+q);
+  if(c.error){ resetContractTab(); return; }
+  state.contractData=c;
+  if(!c.configured){
+    ['contractT1','contractT2'].forEach(id=>{ if(state.charts[id]){ state.charts[id].destroy(); delete state.charts[id]; } });
+    $('contractEmpty').innerHTML='No contract term in this profile. Open <a href="#" onclick="openProfileModal();return false" style="color:var(--td-orange)">New / Edit</a> and enter the contract start date and contracted TCore-hours.';
+    $('contractEmpty').style.display='block'; $('contractContent').style.display='none';
+    return;
+  }
+  $('contractEmpty').style.display='none'; $('contractContent').style.display='block';
+  $('contractRangeLabel').textContent=`${c.start} → ${c.end}`;
+  $('contractTermCount').textContent=c.term_count>1?`Term ${c.term_index+1} of ${c.term_count}`:'';
+  $('contractElapsed').textContent=c.last_data
+    ? `Data through ${c.last_data} · day ${c.days_elapsed.toLocaleString()} of ${c.term_days.toLocaleString()} (${Math.round(c.days_elapsed/c.term_days*100)}% of term)`
+    : 'No usage data loaded for this term';
+
+  const whole=v=>v==null?'—':Math.round(v).toLocaleString('en-US');
+  const pct=v=>v==null?'—':v.toLocaleString('en-US',{maximumFractionDigits:1})+'%';
+  // Tier 2 is shown only when it is contracted or has usage
+  const tiers=c.tiers.filter(t=>t.tier===1||t.contracted>0||t.consumed>0);
+
+  // KPI tiles + chart canvas per tier (charts destroyed first: canvases are rebuilt)
+  ['contractT1','contractT2'].forEach(id=>{ if(state.charts[id]){ state.charts[id].destroy(); delete state.charts[id]; } });
+  $('contractTiers').innerHTML=tiers.map(t=>{
+    const has=t.contracted>0, over=has&&t.remaining<0;
+    let outlook='—', outlookUnit='at current burn rate';
+    if(t.exhausted_on){ outlook=t.exhausted_on; outlookUnit='entitlement exhausted on'; }
+    else if(t.projected_exhaust){ outlook=t.projected_exhaust; outlookUnit='projected exhaustion date'; }
+    else if(has&&t.projected_pct!=null){ outlook=pct(t.projected_pct); outlookUnit='projected used at term end'; }
+    const warn=!!(t.exhausted_on||t.projected_exhaust);
+    return `<div class="tier-title">Tier ${t.tier} Elastic</div>`
+      +`<div class="kpi-row">`
+      +`<div class="kpi-tile"><div class="kpi-label">Contracted</div><div class="kpi-value sm">${has?whole(t.contracted):'—'}</div><div class="kpi-unit">TCore-Hours</div></div>`
+      +`<div class="kpi-tile"><div class="kpi-label">Consumed</div><div class="kpi-value sm">${whole(t.consumed)}</div><div class="kpi-unit">TCore-Hours${has?' · '+pct(t.pct_used):''}</div></div>`
+      +`<div class="kpi-tile"><div class="kpi-label">${over?'Over Entitlement':'Remaining'}</div><div class="kpi-value sm${over?' over':''}">${has?whole(Math.abs(t.remaining)):'—'}</div><div class="kpi-unit">TCore-Hours</div></div>`
+      +`<div class="kpi-tile"><div class="kpi-label">Projected Term Total</div><div class="kpi-value sm">${whole(t.projected_end)}</div><div class="kpi-unit">TCore-Hours</div></div>`
+      +`<div class="kpi-tile"><div class="kpi-label">Outlook</div><div class="kpi-value sm${warn?' over':''}">${outlook}</div><div class="kpi-unit">${outlookUnit}</div></div>`
+      +`</div>`
+      +`<div class="chart-wrap" style="margin-bottom:14px"><canvas id="contractT${t.tier}" height="95"></canvas></div>`;
+  }).join('');
+
+  const labels=['Start',...c.months.map(m=>m.label)];
+  tiers.forEach(t=>{
+    const has=t.contracted>0;
+    // Points sit at month ends; index 0 is the term start (nothing consumed yet).
+    const cum=[c.last_data?0:null,...t.rows.map(r=>r.cumulative)];
+    const isAct=[true,...t.rows.map(r=>r.status==='actual'||r.status==='nodata')];
+    let lastAct=0; isAct.forEach((a,i)=>{ if(a&&cum[i]!=null) lastAct=i; });
+    const act=cum.map((v,i)=>i<=lastAct?v:null);
+    const proj=cum.map((v,i)=>i>=lastAct&&i<cum.length&&cum.slice(lastAct+1).some(x=>x!=null)?v:null);
+    const rem=a=>a.map(v=>v==null?null:Math.max(0,t.contracted-v));
+    const ds=[
+      {label:'Consumed',data:act,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,tension:.2,pointRadius:3},
+      {label:'Consumed (projected)',data:proj,borderColor:TD_ORANGE,backgroundColor:TD_ORANGE,borderDash:[6,4],tension:.2,pointRadius:2},
+    ];
+    if(has) ds.push(
+      {label:'Remaining',data:rem(act),borderColor:TD_NAVY,backgroundColor:TD_NAVY,tension:.2,pointRadius:3},
+      {label:'Remaining (projected)',data:rem(proj),borderColor:TD_NAVY,backgroundColor:TD_NAVY,borderDash:[6,4],tension:.2,pointRadius:2},
+      {label:'Contracted',data:labels.map(()=>t.contracted),borderColor:'#8A9BA8',borderDash:[2,3],borderWidth:1.5,pointRadius:0});
+    mkChart(`contractT${t.tier}`,'line',labels,ds,
+      {plugins:{legend:{display:true,labels:{color:TD_NAVY,boxWidth:18,font:{size:11}}},
+        title:{display:true,text:`Tier ${t.tier} · Consumed vs Remaining TCore-Hours · ${c.start} → ${c.end}`,color:TD_NAVY},
+        tooltip:{callbacks:{label:x=>`${x.dataset.label}: ${Math.round(x.parsed.y).toLocaleString('en-US')}`}}},
+       scales:{...CHART_DEFAULTS.scales,y:{...CHART_DEFAULTS.scales.y,beginAtZero:true}}});
+  });
+
+  // Month-by-month table
+  $('contractTableHead').innerHTML='<tr><th>Month</th>'
+    +tiers.map(t=>`<th>Tier ${t.tier} Used</th><th>Tier ${t.tier} Cumulative</th><th>Tier ${t.tier} Remaining</th>`).join('')
+    +'<th>Status</th></tr>';
+  const statusTxt={actual:'Actual',partial:'Actual + projected',projected:'Projected',nodata:'No data'};
+  $('contractTableBody').innerHTML=c.months.map((m,i)=>{
+    const st=tiers[0].rows[i].status;
+    const partialMonth=(m.start.slice(8)!=='01'||m.end!==monthEnd(m.start))?` <span style="color:var(--muted);font-weight:400">(${m.start.slice(5)} → ${m.end.slice(5)})</span>`:'';
+    return `<tr class="${st==='projected'||st==='partial'?'projected':''}"><td><strong>${m.label}</strong>${partialMonth}</td>`
+      +tiers.map(t=>{ const r=t.rows[i];
+        const remTxt=(t.contracted>0&&r.remaining!=null)?(r.remaining<0?`<span style="color:#D32F2F">(${whole(-r.remaining)})</span>`:whole(r.remaining)):'—';
+        return `<td>${whole(r.used)}</td><td>${whole(r.cumulative)}</td><td>${remTxt}</td>`; }).join('')
+      +`<td>${statusTxt[st]||st}</td></tr>`;
+  }).join('');
+  $('contractNote').textContent=c.last_data
+    ? `Projection = average daily burn over the ${c.days_with_data.toLocaleString()} day${c.days_with_data!==1?'s':''} of data loaded in this term, carried forward to the term end. Usage resets at the start of each contract term. Remaining in (red) = over entitlement.`
+    : 'Load usage CSVs that fall inside this contract term to see consumption and a projection.';
 }
 
 // ── Date picker ────────────────────────────────────────────────────────────
@@ -942,12 +1145,40 @@ function applyDatePicker() {
 }
 
 // ── PDF Export ────────────────────────────────────────────────────────────
-async function exportPDF() {
-  const m = state.months[state.currentMonthIdx];
-  if (!m) { alert('No month selected. Run Calculate first.'); return; }
+// Charts can only be captured when the Charts panel has a real size and the
+// draw animation has finished. Chart.js draws nothing into a hidden
+// (display:none) panel, so exporting from another tab used to give blank or
+// half-drawn charts. This lays the panel out off-screen at a fixed width,
+// turns animation off, redraws the current month, runs the export, then
+// puts everything back.
+let pdfBusy=false;
+async function withChartsReady(fn) {
+  if(pdfBusy) return;
+  const cur=state.months[state.currentMonthIdx];
+  if(!cur){ alert('No data — run Calculate first.'); return; }
+  pdfBusy=true;
+  const panel=$('tab-charts'), wasActive=panel.classList.contains('active');
+  const prevAnim=Chart.defaults.animation, prevStyle=panel.getAttribute('style')||'';
+  Chart.defaults.animation=false;
+  if(!wasActive) panel.style.cssText='display:block;position:absolute;left:-20000px;top:0;width:1100px';
+  const settle=()=>new Promise(r=>requestAnimationFrame(()=>requestAnimationFrame(()=>setTimeout(r,60))));
+  try {
+    await loadMonth(cur); await settle();
+    await fn(settle);
+  } catch(e) {
+    setStatus('PDF export failed: '+e.message); alert('PDF export failed: '+e.message);
+  } finally {
+    Chart.defaults.animation=prevAnim;
+    if(!wasActive) panel.setAttribute('style',prevStyle);
+    await loadMonth(cur);   // restore the month being viewed (All Months export steps through every month)
+    pdfBusy=false;
+  }
+}
+function exportPDF()    { return withChartsReady(_exportPDF); }
+function exportAllPDF() { return withChartsReady(_exportAllPDF); }
 
-  // Check charts are rendered
-  if (!state.charts['chartByDate']) { alert('Switch to the Charts tab first to render charts, then export.'); return; }
+async function _exportPDF() {
+  const m = state.months[state.currentMonthIdx];
 
   setStatus('⏳ Generating PDF…');
   const { jsPDF } = window.jspdf;
@@ -983,7 +1214,7 @@ async function exportPDF() {
 
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
   const profLines = [
-    [`System ID: ${p.system_id||'—'}`,   `Model: ${p.model||'—'}`],
+    [`Site ID: ${p.system_id||'—'}`,   `Model: ${p.model||'—'}`],
     [`Nodes: ${p.nodes||'—'} × ${p.cpu_cores_per_node||'—'} CPUs`,
      `System TCore: ${(dv.system_tcore||0).toFixed(2)}`],
     [`Licensed TCore: ${(dv.licensed_tcore||0).toFixed(4)} (${p.licensed_tcore_pct||0}%)`,
@@ -1005,8 +1236,6 @@ async function exportPDF() {
     ['Total Elastic TCore-Hours', fmtNum(s.total_elastic_tcore_hours)],
     ['  Tier 1 Elastic',          fmtNum(s.total_tier1_elastic_tcore_hours)],
     ['  Tier 2 Elastic',          fmtNum(s.total_tier2_elastic_tcore_hours)],
-    ['Elastic Hours (intervals)', (s.elastic_hours||0).toLocaleString()],
-    ['Total Intervals',           (s.row_count||0).toLocaleString()],
     ['Tier 1 Cost',               fmtCost(s.tier1_cost)],
     ['Tier 2 Cost',               fmtCost(s.tier2_cost)],
     ['Total Cost',                fmtCost(s.total_cost)],
@@ -1125,12 +1354,7 @@ async function exportAllCSV() {
   setStatus('✓ All months CSV exported');
 }
 
-async function exportAllPDF() {
-  if (!state.months.length) { alert('No data — run Calculate first.'); return; }
-  if (!state.charts['chartByDate']) {
-    alert('Open the Charts tab and view at least one month first, then export.');
-    return;
-  }
+async function _exportAllPDF(settle) {
   setStatus('⏳ Generating full PDF…');
   const { jsPDF } = window.jspdf;
   const doc = new jsPDF({ orientation: 'portrait', unit: 'mm', format: 'a4' });
@@ -1156,7 +1380,7 @@ async function exportAllPDF() {
   doc.setDrawColor(TD_ORANGE); doc.setLineWidth(0.4); doc.line(M,y,M+CW,y); y+=5;
   doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
   const profLines=[
-    [`System ID: ${p.system_id||'—'}`, `Model: ${p.model||'—'}`],
+    [`Site ID: ${p.system_id||'—'}`, `Model: ${p.model||'—'}`],
     [`Nodes: ${p.nodes||'—'} × ${p.cpu_cores_per_node||'—'} CPUs`, `System TCore: ${(dv.system_tcore||0).toFixed(2)}`],
     [`Licensed TCore: ${(dv.licensed_tcore||0).toFixed(4)} (${p.licensed_tcore_pct||0}%)`, `Tier 1 Max: ${(dv.tier1_max||0).toFixed(4)} (${p.elastic_tier1_pct||0}%)`],
   ];
@@ -1168,8 +1392,8 @@ async function exportAllPDF() {
   doc.setDrawColor(TD_ORANGE); doc.line(M,y,M+CW,y); y+=5;
 
   // Summary table header
-  const cols=['Month','Total Elastic','Tier 1','Tier 2','Elastic Hrs','Total Cost'];
-  const colW=[30,32,32,32,32,24];
+  const cols=['Month','Total Elastic','Tier 1','Tier 2','Total Cost'];
+  const colW=[34,37,37,37,37];
   fillRect(M,y-3.5,CW,6,TD_NAVY);
   doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
   let cx=M+1;
@@ -1185,12 +1409,12 @@ async function exportAllPDF() {
     grandCost+=s.total_cost||0;
     if(mi%2===0){doc.setFillColor('#F4F6F8');doc.rect(M,y-3.5,CW,5.5,'F');}
     doc.setFont('helvetica','normal'); doc.setFontSize(8); doc.setTextColor('#1A2B3C');
+    const fmtE = v => (!v&&v!==0)?'—':v>=1?Math.ceil(v).toLocaleString('en-US'):Number(v).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4});
     const vals=[
       m.label,
-      fmtNum(s.total_elastic_tcore_hours),
-      fmtNum(s.total_tier1_elastic_tcore_hours),
-      fmtNum(s.total_tier2_elastic_tcore_hours),
-      (s.elastic_hours||0).toLocaleString(),
+      fmtE(s.total_elastic_tcore_hours),
+      fmtE(s.total_tier1_elastic_tcore_hours),
+      fmtE(s.total_tier2_elastic_tcore_hours),
       fmtCost(s.total_cost),
     ];
     cx=M+1; vals.forEach((v,i)=>{doc.text(String(v),cx,y);cx+=colW[i];}); y+=5.5;
@@ -1198,16 +1422,17 @@ async function exportAllPDF() {
   // Grand total row
   fillRect(M,y-3.5,CW,6,TD_NAVY);
   doc.setFont('helvetica','bold'); doc.setFontSize(8); doc.setTextColor('#FFFFFF');
+  const fmtEGrand = v => v>=1?Math.ceil(v).toLocaleString('en-US'):Number(v).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4});
   doc.text('TOTAL', M+1, y);
-  doc.text(fmtNum(grandElastic), M+colW[0]+1, y);
-  doc.text(fmtCost(grandCost), M+colW[0]+colW[1]+colW[2]+colW[3]+colW[4]+1, y);
+  doc.text(fmtEGrand(grandElastic), M+colW[0]+1, y);
+  doc.text(fmtCost(grandCost), M+colW[0]+colW[1]+colW[2]+colW[3]+1, y);
   y+=8;
 
   // ── Per-month pages ──
   for (const m of state.months) {
     // Render charts for this month by loading it (reuses existing chart instances)
     await loadMonth(m);
-    await new Promise(r=>setTimeout(r,120)); // let Chart.js finish drawing
+    await settle(); // animation is off during export, so the charts are fully drawn here
 
     doc.addPage();
     // Header
@@ -1227,12 +1452,17 @@ async function exportAllPDF() {
     doc.text('MONTHLY SUMMARY — '+m.label.toUpperCase(), M, y2); y2+=4;
     doc.setDrawColor(TD_ORANGE); doc.line(M,y2,M+CW,y2); y2+=5;
 
+    const fmtElastic = v => {
+      if(!v && v!==0) return '—';
+      // Show whole number when >= 1 (ceil), 4 decimals when fractional < 1
+      return v >= 1
+        ? Math.ceil(v).toLocaleString('en-US')
+        : Number(v).toLocaleString('en-US',{minimumFractionDigits:4,maximumFractionDigits:4});
+    };
     const kpis=[
-      ['Total Elastic TCore-Hours', fmtNum(s.total_elastic_tcore_hours)],
-      ['  Tier 1 Elastic',          fmtNum(s.total_tier1_elastic_tcore_hours)],
-      ['  Tier 2 Elastic',          fmtNum(s.total_tier2_elastic_tcore_hours)],
-      ['Elastic Intervals',         (s.elastic_hours||0).toLocaleString()],
-      ['Total Intervals',           (s.row_count||0).toLocaleString()],
+      ['Total Elastic TCore-Hours', fmtElastic(s.total_elastic_tcore_hours)],
+      ['  Tier 1 Elastic',          fmtElastic(s.total_tier1_elastic_tcore_hours)],
+      ['  Tier 2 Elastic',          fmtElastic(s.total_tier2_elastic_tcore_hours)],
       ['Total Cost',                fmtCost(s.total_cost)],
     ];
     doc.setFont('helvetica','normal'); doc.setFontSize(9); doc.setTextColor('#1A2B3C');
@@ -1248,14 +1478,23 @@ async function exportAllPDF() {
     const chartTitles=['Elastic TCore-Hours by Date','By Hour of Day','By Day of Week','TCore-Hour Utilization (Max & Avg)'];
     for(let ci=0;ci<chartIds.length;ci++){
       const canvas=$(chartIds[ci]); if(!canvas) continue;
-      const imgData=canvas.toDataURL('image/png');
+      // JPEG at 92% quality, no downsampling.
+      // PNG of Chart.js canvas is huge; JPEG at high quality is crisp for bar/line charts.
+      const oc = document.createElement('canvas');
+      oc.width  = canvas.width;
+      oc.height = canvas.height;
+      const ctx = oc.getContext('2d');
+      ctx.fillStyle = '#FFFFFF';
+      ctx.fillRect(0, 0, oc.width, oc.height);
+      ctx.drawImage(canvas, 0, 0);
+      const imgData = oc.toDataURL('image/jpeg', 0.92);
       const isWide=(ci===0||ci===3);
       const imgW=isWide?CW:CW/2-3;
       const imgH=Math.round(imgW*canvas.height/canvas.width);
       let x=M; if(ci===2) x=M+CW/2+3;
       if(ci!==2 && y2+imgH+10>PH-10){doc.addPage();fillRect(0,0,PW,8,TD_NAVY);doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor('#FFFFFF');doc.text(`EPOD · ${m.label} (cont.)`,M,5.5);y2=14;}
       if(ci!==2){doc.setFont('helvetica','bold');doc.setFontSize(8);doc.setTextColor(TD_NAVY);if(ci===1){doc.text(chartTitles[1],M,y2);doc.text(chartTitles[2],M+CW/2+3,y2);}else{doc.text(chartTitles[ci],M,y2);}y2+=4;}
-      doc.addImage(imgData,'PNG',x,y2,imgW,imgH);
+      doc.addImage(imgData,'JPEG',x,y2,imgW,imgH);
       if(isWide||ci===2) y2+=imgH+8;
     }
   }
@@ -1284,15 +1523,41 @@ async function clearResults() {
   $('currentMonthLabel').textContent='—'; $('monthKpi').textContent='';
   ['kpiElastic','kpiT1','kpiT2','kpiCost'].forEach(id=>$(id).textContent='—');
   $('dataTableBody').innerHTML='<tr><td colspan="10" class="empty-msg">Load a CSV and run Calculate</td></tr>';
-  $('summaryTableBody').innerHTML='<tr><td colspan="9" class="empty-msg">Run Calculate to populate</td></tr>';
+  $('summaryTableBody').innerHTML='<tr><td colspan="7" class="empty-msg">Run Calculate to populate</td></tr>';
   ['sKpiMonths','sKpiElastic','sKpiT1','sKpiT2','sKpiCost'].forEach(id=>$(id).textContent='—');
-  ['tKpiElastic','tKpiT1','tKpiT2','tKpiEH','tKpiCost'].forEach(id=>$(id).textContent='—');
+  ['tKpiElastic','tKpiT1','tKpiT2','tKpiCost'].forEach(id=>$(id).textContent='—');
+  resetContractTab();
   $('trendRangeLabel').textContent='No data';
   $('chartsEmpty').style.display='block'; $('chartsContent').style.display='none';
   $('trendEmpty').style.display='block';  $('trendContent').style.display='none';
   Object.values(state.charts).forEach(c=>c.destroy()); state.charts={};
   highlightGrainBtn('month'); setStatus('Cleared — load a new CSV and recalculate');
 }
+
+// ── Drag and drop ──────────────────────────────────────────────────────────
+// Drop .json profiles and .csv usage files anywhere on the page. Without the
+// preventDefault calls the browser navigates away and opens the dropped file.
+(function(){
+  const overlay=$('dropOverlay'); let depth=0;
+  const hasFiles=e=>e.dataTransfer&&Array.from(e.dataTransfer.types||[]).includes('Files');
+  const hide=()=>{ depth=0; overlay.classList.remove('open'); };
+  window.addEventListener('dragenter',e=>{ if(!hasFiles(e)) return; e.preventDefault(); depth++; overlay.classList.add('open'); });
+  window.addEventListener('dragover', e=>{ if(!hasFiles(e)) return; e.preventDefault(); e.dataTransfer.dropEffect='copy'; });
+  window.addEventListener('dragleave',e=>{ if(!hasFiles(e)) return; depth--; if(depth<=0) hide(); });
+  window.addEventListener('drop', async e=>{
+    if(!hasFiles(e)) return;
+    e.preventDefault(); hide();
+    const files=Array.from(e.dataTransfer.files);
+    const profiles=files.filter(f=>/\.json$/i.test(f.name));
+    const csvs=files.filter(f=>/\.csv$/i.test(f.name));
+    const other=files.filter(f=>!/\.(json|csv)$/i.test(f.name));
+    if(other.length) alert('Not loaded (only .json profiles and .csv usage files are accepted):\n'+other.map(f=>f.name).join('\n'));
+    if(profiles.length>1) alert(`${profiles.length} profiles dropped — loading only ${profiles[0].name}.`);
+    // Profile first, so a profile + CSVs dropped together calculate with the right profile
+    if(profiles.length) await loadProfileFromFile(profiles[0]);
+    if(csvs.length) await uploadCSVFiles(csvs);
+  });
+})();
 
 // ── Init ───────────────────────────────────────────────────────────────────
 refreshProfileInfo();
