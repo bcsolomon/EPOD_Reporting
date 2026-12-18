@@ -5,6 +5,8 @@ Multi-user safe: session data stored in Redis, shared across all workers.
 
 import os
 import re
+import time
+import secrets
 import json
 import math
 import uuid
@@ -25,7 +27,6 @@ from epod_engine import (
 )
 
 app = Flask(__name__)
-app.secret_key = os.environ.get("SECRET_KEY", "epod-dev-secret-change-in-prod")
 
 # ── Redis connection ───────────────────────────────────────────────────────
 REDIS_URL   = os.environ.get("REDIS_URL", "redis://redis:6379/0")
@@ -42,6 +43,31 @@ def get_redis() -> redis.Redis:
 # ── Profiles directory ────────────────────────────────────────────────────
 PROFILES_DIR = Path(os.environ.get("PROFILES_DIR", "/app/profiles"))
 PROFILES_DIR.mkdir(parents=True, exist_ok=True)
+
+# ── Session signing key ───────────────────────────────────────────────────
+# Signs the session cookie. Use SECRET_KEY from the environment if one is set;
+# otherwise generate a random key on first start and keep it in the profiles
+# volume, so it survives restarts and is shared by all gunicorn workers.
+def _load_secret_key() -> str:
+    env = os.environ.get("SECRET_KEY", "").strip()
+    if env:
+        return env
+    key_file = PROFILES_DIR / ".secret_key"
+    try:
+        # O_EXCL: only one worker creates the file; the others read it below
+        fd = os.open(key_file, os.O_WRONLY | os.O_CREAT | os.O_EXCL, 0o600)
+        with os.fdopen(fd, "w") as f:
+            f.write(secrets.token_hex(32))
+    except FileExistsError:
+        pass
+    for _ in range(50):                      # wait out a concurrent writer
+        key = key_file.read_text().strip()
+        if key:
+            return key
+        time.sleep(0.1)
+    raise RuntimeError(f"Could not read session key from {key_file}")
+
+app.secret_key = _load_secret_key()
 
 # ── Example profile ────────────────────────────────────────────────────────
 # Loaded into each new session as a starting point — never written to disk.

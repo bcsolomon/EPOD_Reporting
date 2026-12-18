@@ -15,7 +15,9 @@ services:
     ports:
       - "5001:5001"
     environment:
-      - SECRET_KEY=${SECRET_KEY:-change-me-in-production}
+      # Optional. If unset, a random key is generated on first start and kept
+      # in the epod_profiles volume.
+      - SECRET_KEY=${SECRET_KEY:-}
       - REDIS_URL=redis://redis:6379/0
       - PROFILES_DIR=/app/profiles
       - SESSION_TTL_HOURS=24

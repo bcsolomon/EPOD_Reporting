@@ -29,13 +29,7 @@ git clone https://github.com/bcsolomon/EPOD_Reporting.git
 cd EPOD_Reporting
 ```
 
-### 3. Set a secret key
-
-```bash
-echo "SECRET_KEY=$(openssl rand -hex 32)" > .env
-```
-
-### 4. Build and run
+### 3. Build and run
 
 ```bash
 docker compose up --build -d
@@ -65,7 +59,6 @@ docker compose up --build -d
 ```bash
 git clone https://github.com/bcsolomon/EPOD_Reporting.git
 cd EPOD_Reporting
-echo "SECRET_KEY=local-dev-secret" > .env
 docker compose up --build
 # Open http://localhost:5001
 ```
@@ -94,7 +87,7 @@ All config is via environment variables, set in `.env` or `docker-compose.yml`:
 
 | Variable | Default | Description |
 |---|---|---|
-| `SECRET_KEY` | `change-me-in-production` | Flask session signing key — **always set this** |
+| `SECRET_KEY` | *(random, generated on first start)* | Session cookie signing key. Optional — only set it to supply your own |
 | `REDIS_URL` | `redis://redis:6379/0` | Redis connection string |
 | `SESSION_TTL_HOURS` | `24` | How long session data persists in Redis |
 | `PROFILES_DIR` | `/app/profiles` | Where saved profiles are stored |
@@ -173,7 +166,7 @@ EPOD_Reporting/
   docker-compose.yml
   requirements.txt
   .gitignore
-  .env                — Secret key (never commit this)
+  .env                — Optional overrides, e.g. SECRET_KEY (never commit this)
 ```
 
 ---
